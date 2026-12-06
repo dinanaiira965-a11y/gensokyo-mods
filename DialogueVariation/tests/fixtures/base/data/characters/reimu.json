@@ -1,0 +1,11 @@
+{
+  "id": "reimu",
+  "name": "博麗霊夢",
+  "short": "霊夢",
+  "lines": {
+    "talk": [
+      {"tags": [], "face": "neutral", "text": "{name}「何の用？」"},
+      {"tags": ["lover"], "text": "{name}「ん、{pc}」"}
+    ]
+  }
+}

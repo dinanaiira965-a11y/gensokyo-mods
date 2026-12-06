@@ -1,0 +1,3 @@
+key,state,tags,unless,text_ja,text_en,text_ko,text_zh_CN,face,note,once,top,mods,night_invite
+talk,default,,,"{name}「まあ、座りなさいよ」","{name}「Well, take a seat.」","{name}「뭐, 앉아.」","{name}「嘛，先坐下吧。」",neutral,"default talk",false,false,true,false
+talk,lover,,,"{name}「{pc}、お茶淹れたわよ」","{name}「{pc}, I made tea.」","{name}「{pc}, 차 끓였어.」","{name}「{pc}，我泡好茶了。」",,"lover talk",false,false,true,false

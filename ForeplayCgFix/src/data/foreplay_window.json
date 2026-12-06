@@ -1,0 +1,9 @@
+{
+	"_doc": "親密モードの前戯の小窓（todo 2-546 ⑤⑥。scripts/ui/foreplay_window_view.gd・docs/ui.md「前戯の小窓」）。キス・胸を揉む・指でする・舐めるが通った時（SceneSex が scene.peek = { act } を入れる）に、2 枚を interval 秒ごとに切り替える絵を出す。絵は 4 人共通・全裸・顔なしで、着衣の時も同じ絵（2026-10-13 ユーザー「全裸で共通の 8 枚、着衣でもそれでいく」）。acts = 絵のある手 id（sex_acts.json の親密モードの行為）。絵は path の {act}・{n}（1〜frames）を埋めたもの。載っていない手では出さない。width = 小窓の幅（px。高さは絵の縦横比）。enabled = 小窓を出すか（false の間は出さない。2026-10-16 ユーザー「前戯の小窓は一旦 1.04 の exe から外してほしい」で false。戻す時は true にするだけ）",
+	"enabled": true,
+	"path": "res://art/common/foreplay/{act}_{n}.png",
+	"frames": 2,
+	"interval": 0.45,
+	"width": 200,
+	"acts": ["kiss", "breast", "finger", "cunni"]
+}

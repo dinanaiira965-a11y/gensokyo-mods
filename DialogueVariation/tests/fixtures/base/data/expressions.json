@@ -1,0 +1,9 @@
+{
+  "faces": [
+    {"id": "neutral"},
+    {"id": "smile"},
+    {"id": "drunk"},
+    {"id": "cold"},
+    {"id": "tsun"}
+  ]
+}

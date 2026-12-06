@@ -1,0 +1,19 @@
+{
+  "id": "marisa",
+  "name": "霧雨魔理沙",
+  "short": "魔理沙",
+  "lines": {
+    "talk": [
+      {"tags": [], "face": "neutral", "text": ["{name}「よっ」"]},
+      {"tags": ["lover"], "text": "{name}「おう、{pc}」"},
+      {"tags": ["drunk"], "face": "drunk", "text": ["{name}「うぃー」"]}
+    ],
+    "thrust": [
+      {"tags": [], "text": "腰を動かした。"},
+      {"tags": ["lover"], "text": [{"text": "{name}「もっと」", "unless": ["position:doggy"]}]}
+    ],
+    "sex_after": [
+      {"tags": ["with_rival"], "text": "{name}は{rival}を見た。"}
+    ]
+  }
+}

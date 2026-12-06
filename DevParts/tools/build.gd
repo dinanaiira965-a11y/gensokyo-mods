@@ -1,0 +1,423 @@
+extends SceneTree
+## Headless Godot build tool for DevParts mod (.pck with state/CSV-driven dialogue + anchor-verified script hooks).
+
+const PckWriter = preload("res://Mods/DialogueVariationGodot/tools/pck_writer.gd")
+
+const MOD_ROOT := "res://Mods/DevParts"
+const MOD_META := MOD_ROOT + "/mod.json"
+const SRC_DEV_PARTS := MOD_ROOT + "/src/dev_parts.gd"
+const CHAR_DIR := MOD_ROOT + "/src/characters"
+const DIALOGUE_RES_PATH := "res://data/dev_parts_dialogue.json"
+
+const CHAR_CSVS := {
+	"marisa": "Marisa.csv",
+	"reimu": "Reimu.csv",
+	"sakuya": "Sakuya.csv",
+	"sanae": "Sanae.csv",
+}
+
+const VALID_CONTEXTS := ["scene", "nonsex", "gather", "oblivious_mc", "oblivious_rival", "little_act"]
+const VALID_STATES := ["default", "lover", "pc_lover_by_rival", "rival_lover_by_pc", "coerced", "drunk", "with_rival"]
+const VALID_PARTS := ["breast", "mouth", "ass", "clit", "vagina", "*"]
+const VALID_TIERS := ["low", "mid", "high", "forced", "*"]
+
+
+static func collect_files() -> Dictionary:
+	var meta_text := FileAccess.get_file_as_string(MOD_META)
+	var meta: Variant = JSON.parse_string(meta_text)
+	if typeof(meta) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "invalid mod.json"}
+	var dp_bytes := FileAccess.get_file_as_bytes(SRC_DEV_PARTS)
+	if dp_bytes.is_empty():
+		return {"ok": false, "error": "missing " + SRC_DEV_PARTS}
+	var compiled := _compile_csvs()
+	if not bool(compiled.get("ok", false)):
+		return compiled
+	var files := {
+		"res://scripts/dev_parts.gd": dp_bytes,
+		DIALOGUE_RES_PATH: JSON.stringify(compiled["data"], "\t").to_utf8_buffer(),
+	}
+	var patch_paths := [
+		"res://scripts/state.gd",
+		"res://scripts/scene_sex.gd",
+		"res://scripts/scene_sex_options.gd",
+		"res://scripts/ui/overlays/heroine_page.gd",
+		"res://scripts/commands.gd",
+		"res://scripts/rival.gd",
+		"res://scripts/events_rumor.gd",
+		"res://scripts/ui/main.gd",
+		"res://scripts/behavior.gd",
+		"res://scripts/ui/overlays/title.gd",
+		"res://scripts/ui/overlays/setting_tabs.gd",
+	]
+	for res_path in patch_paths:
+		var src := _read_base_script(res_path)
+		if src.is_empty():
+			return {"ok": false, "error": "missing base script " + res_path}
+		var res := {}
+		match res_path:
+			"res://scripts/state.gd":
+				res = _patch_state(src)
+			"res://scripts/scene_sex.gd":
+				res = _patch_scene_sex(src)
+			"res://scripts/scene_sex_options.gd":
+				res = _patch_scene_sex_options(src)
+			"res://scripts/ui/overlays/heroine_page.gd":
+				res = _patch_heroine_page(src)
+			"res://scripts/commands.gd":
+				res = _patch_commands(src)
+			"res://scripts/rival.gd":
+				res = _patch_rival(src)
+			"res://scripts/events_rumor.gd":
+				res = _patch_events_rumor(src)
+			"res://scripts/ui/main.gd":
+				res = _patch_main(src)
+			"res://scripts/behavior.gd":
+				res = _patch_behavior(src)
+			"res://scripts/ui/overlays/title.gd":
+				res = _patch_title(src)
+			"res://scripts/ui/overlays/setting_tabs.gd":
+				res = _patch_setting_tabs(src)
+		if not bool(res.get("ok", false)):
+			return {"ok": false, "error": "%s: %s" % [res_path, res.get("error", "patch failed")]}
+		var with_preload := _inject_preload(str(res["text"]))
+		if not bool(with_preload.get("ok", false)):
+			return {"ok": false, "error": "%s: %s" % [res_path, with_preload.get("error", "preload inject failed")]}
+		files[res_path] = str(with_preload["text"]).to_utf8_buffer()
+	return {"ok": true, "meta": meta, "rows": compiled["rows"], "files": files}
+
+
+func _init() -> void:
+	var opts := _parse_args(OS.get_cmdline_user_args())
+	var validate_only := bool(opts["validate_only"])
+	var collected := collect_files()
+	if not bool(collected.get("ok", false)):
+		printerr("BUILD FAILED: ", collected.get("error", "collect_files failed"))
+		quit(1)
+		return
+	var meta: Dictionary = collected["meta"]
+	var files: Dictionary = collected["files"]
+	print("Validated DevParts: ", collected["rows"], " dialogue rows + ", files.size() - 1, " scripts ready")
+	if validate_only:
+		quit(0)
+		return
+
+	var patch_from: String = str(opts["patch_from"])
+	if patch_from.is_empty():
+		patch_from = str((meta as Dictionary).get("default_patch_from", "1.07.6"))
+	var patch_to: String = str(opts["patch_to"])
+	if patch_to.is_empty():
+		patch_to = str((meta as Dictionary).get("default_patch_to", "1.07.7"))
+
+	var prefix: String = str((meta as Dictionary).get("patch_prefix", "ふしだら幻想郷_patch_"))
+	var out_dir: String = str(opts["out"])
+	if not out_dir.is_absolute_path() and not out_dir.begins_with("res://"):
+		out_dir = MOD_ROOT.path_join(out_dir)
+
+	var abs_out := ProjectSettings.globalize_path(out_dir)
+	DirAccess.make_dir_recursive_absolute(abs_out)
+	var pck_name := "%s%s-%s.pck" % [prefix, patch_from, patch_to]
+	var pck_path := abs_out.path_join(pck_name)
+
+	var wr := PckWriter.write_pck(pck_path, files, false)
+	if not bool(wr.get("ok", false)):
+		printerr("BUILD FAILED: ", wr.get("error", "write_pck failed"))
+		quit(1)
+		return
+
+	print("Built DevParts PCK: ", pck_path)
+	quit(0)
+
+
+static func _read_base_script(res_path: String) -> String:
+	var v1075 := "/tmp/v1075_src/" + res_path.substr(6)
+	if FileAccess.file_exists(v1075):
+		return FileAccess.get_file_as_string(v1075)
+	return FileAccess.get_file_as_string(res_path)
+
+
+static func _compile_csvs() -> Dictionary:
+	var out := {}
+	var total_rows := 0
+	for cid in CHAR_CSVS.keys():
+		var fn: String = CHAR_CSVS[cid]
+		var csv_path := CHAR_DIR.path_join(fn)
+		var parsed := _parse_csv(csv_path)
+		if not bool(parsed.get("ok", false)):
+			return {"ok": false, "error": "%s: %s" % [fn, parsed.get("error", "parse error")]}
+		var rows: Array = parsed["rows"]
+		var char_map := {}
+		for idx in range(rows.size()):
+			var row: Dictionary = rows[idx]
+			var line_no := idx + 2
+			var ctx := str(row.get("context", "")).strip_edges()
+			var st := str(row.get("state", "")).strip_edges()
+			var part := str(row.get("part", "")).strip_edges()
+			var tier := str(row.get("tier", "")).strip_edges()
+			var ja := str(row.get("text_ja", ""))
+			var en := str(row.get("text_en", ""))
+			var ko := str(row.get("text_ko", ""))
+			var zh := str(row.get("text_zh_CN", ""))
+			if not VALID_CONTEXTS.has(ctx):
+				return {"ok": false, "error": "%s line %d: invalid context '%s'" % [fn, line_no, ctx]}
+			if not VALID_STATES.has(st):
+				return {"ok": false, "error": "%s line %d: invalid state '%s'" % [fn, line_no, st]}
+			if not VALID_PARTS.has(part):
+				return {"ok": false, "error": "%s line %d: invalid part '%s'" % [fn, line_no, part]}
+			if not VALID_TIERS.has(tier):
+				return {"ok": false, "error": "%s line %d: invalid tier '%s'" % [fn, line_no, tier]}
+			if ja.strip_edges().is_empty() or en.strip_edges().is_empty():
+				return {"ok": false, "error": "%s line %d: text_ja and text_en must be non-empty" % [fn, line_no]}
+			if not char_map.has(ctx):
+				char_map[ctx] = {}
+			var k := "%s|%s|%s" % [st, part, tier]
+			if not (char_map[ctx] as Dictionary).has(k):
+				char_map[ctx][k] = []
+			(char_map[ctx][k] as Array).append({
+				"ja": ja,
+				"en": en,
+				"ko": ko if not ko.is_empty() else en,
+				"zh_CN": zh if not zh.is_empty() else en,
+			})
+			total_rows += 1
+		out[cid] = char_map
+	return {"ok": true, "data": out, "rows": total_rows}
+
+
+static func _parse_csv(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {"ok": false, "error": "cannot open " + path}
+	var headers := f.get_csv_line()
+	if headers.is_empty():
+		return {"ok": false, "error": "empty CSV header"}
+	var rows: Array = []
+	while not f.eof_reached():
+		var cols := f.get_csv_line()
+		if cols.size() == 1 and str(cols[0]).is_empty():
+			continue
+		if cols.size() != headers.size():
+			return {"ok": false, "error": "column count mismatch (%d vs %d)" % [cols.size(), headers.size()]}
+		var row := {}
+		for i in range(headers.size()):
+			row[str(headers[i]).strip_edges()] = str(cols[i])
+		rows.append(row)
+	return {"ok": true, "rows": rows}
+
+
+static func _patch_main(src: String) -> Dictionary:
+	var anchor := "func _refresh_now() -> void :\n\tvar s: State = GameState.state"
+	var inject := anchor + "\n\tDevParts.update_open_room_cg(self, s)"
+	return _replace_once(src, anchor, inject, "main._refresh_now open_room_cg")
+
+
+static func _patch_behavior(src: String) -> Dictionary:
+	var r := _replace_once(
+		src,
+		"\tmsgs.append_array(Rival.step(state, passive)[\"messages\"])",
+		"\tmsgs.append_array(DevParts.run_rival_steps(state, passive))",
+		"behavior.run_rival_steps"
+	)
+	if not bool(r["ok"]):
+		return r
+	return _replace_once(
+		r["text"],
+		"\tfor id in state.heroine_ids():\n\t\tmsgs.append_array(heroine_step(state, id, passive))",
+		"\tfor id in state.heroine_ids():\n\t\tmsgs.append_array(heroine_step(state, id, passive))\n\t\tmsgs.append_array(DevParts.maybe_little_act(state, id, passive))",
+		"behavior.maybe_little_act"
+	)
+
+
+static func _patch_title(src: String) -> Dictionary:
+	return _replace_once(
+		src,
+		"\t_button(\"設定\", func(): options_pressed.emit())",
+		"\t_button(\"設定\", func(): options_pressed.emit())\n\t_button(\"Exit\" if DevParts._is_en() else \"終了\", func(): get_tree().quit())",
+		"title.exit_button"
+	)
+
+
+static func _patch_setting_tabs(src: String) -> Dictionary:
+	var r1 := _replace_once(
+		src,
+		"\treturn {\"root\": sc, \"grid\": grid}",
+		"\tDevParts.enable_drag_scroll(sc)\n\treturn {\"root\": sc, \"grid\": grid}",
+		"setting_tabs.drag_scroll"
+	)
+	if not bool(r1.get("ok", false)):
+		return r1
+	return _replace_once(
+		str(r1["text"]),
+		"\t\t_ng._lock_last(grid, \"rival.favorite\")",
+		"\t\t_ng._lock_last(grid, \"rival.favorite\")\n\t\t_ng._rows.step_row(grid, \"Rival Activity\" if DevParts._is_en() else \"ライバル行動回数\", a, \"rival_activity\", \"1-3\", {\"0-0\": \"0 (Off)\" if DevParts._is_en() else \"0回（なし）\", \"1-1\": \"1\" if DevParts._is_en() else \"1回\", \"1-3\": \"1-3 (Default)\" if DevParts._is_en() else \"1〜3回（標準）\", \"2-4\": \"2-4 (Active)\" if DevParts._is_en() else \"2〜4回（活発）\", \"3-6\": \"3-6 (Chaotic)\" if DevParts._is_en() else \"3〜6回（激しめ）\"}, func(v): DevParts.set_rival_activity_range(str(v)), \"Rival actions per time slot\" if DevParts._is_en() else \"時間帯ごとのライバル行動回数\")",
+		"setting_tabs.rival_activity"
+	)
+
+
+static func _inject_preload(src: String) -> Dictionary:
+	var lines := src.split("\n")
+	for i in range(mini(lines.size(), 25)):
+		if lines[i].begins_with("extends "):
+			lines.insert(i + 1, "const DevParts = preload(\"res://scripts/dev_parts.gd\")")
+			return {"ok": true, "text": "\n".join(lines)}
+	return {"ok": false, "error": "extends line not found for DevParts preload"}
+
+
+static func _replace_once(src: String, target: String, repl: String, label: String) -> Dictionary:
+	var idx := src.find(target)
+	if idx == -1:
+		return {"ok": false, "error": "anchor not found: " + label}
+	if src.find(target, idx + target.length()) != -1:
+		return {"ok": false, "error": "ambiguous anchor: " + label}
+	return {"ok": true, "text": src.substr(0, idx) + repl + src.substr(idx + target.length())}
+
+
+static func _patch_state(src: String) -> Dictionary:
+	var r := _replace_once(
+		src,
+		"\t\t\"dev\": 0, ",
+		"\t\t\"dev\": 0, \n\t\t\"dev_parts\": DevParts.blank(), ",
+		"state._new_side dev"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\tfor side in SIDES:\n\t\tvar s: Dictionary = h[side]",
+		"\tfor side in SIDES:\n\t\tvar s: Dictionary = h[side]\n\t\tDevParts.ensure(s)",
+		"state._migrate_heroine loop"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"func dev(id: String, side: String) -> int:\n\n\tassert (SIDES.has(side), \"開発度は pc / rival のどちらかで読む: \" + side)\n\treturn int(heroines[id][side].get(\"dev\", 0))",
+		"func dev(id: String, side: String) -> int:\n\n\tassert (SIDES.has(side), \"開発度は pc / rival のどちらかで読む: \" + side)\n\treturn int(heroines[id][side].get(\"dev\", 0))\n\n\nfunc dev_part(id: String, side: String, part: String) -> int:\n\treturn DevParts.value(heroines[id][side], part)",
+		"state.dev getter"
+	)
+	return r
+
+
+static func _patch_scene_sex(src: String) -> Dictionary:
+	var r := _replace_once(
+		src,
+		"\tif act_id == \"thrust\":\n\t\tmsgs.append_array(_size_react(state, id, tags))",
+		"\tif act_id == \"thrust\":\n\t\tmsgs.append_array(_size_react(state, id, tags))\n\tmsgs.append_array(DevParts.part_react(state, id, str(sc[\"position\"]) if act_id == \"thrust\" else act_id, str(sc[\"actor\"]), tags))",
+		"scene_sex._do_act part_react"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\t\tif counted.has(act):\n\t\t\tside[\"acts\"][act] = int(side[\"acts\"].get(act, 0)) + 1",
+		"\t\tif counted.has(act):\n\t\t\tside[\"acts\"][act] = int(side[\"acts\"].get(act, 0)) + 1\n\t\t\tDevParts.apply_act(side, act, state.rng)",
+		"scene_sex._count_acts"
+	)
+	return r
+
+
+static func _patch_scene_sex_options(src: String) -> Dictionary:
+	var r := _replace_once(
+		src,
+		"\t\t\"doggy\":\n\t\t\tif int(h[actor][\"sex_count\"]) >= int(d[\"unlock_doggy_count\"]) or state.param(id, actor, \"pleasure\") >= int(d[\"unlock_doggy_dev\"]):",
+		"\t\t\"doggy\":\n\t\t\tif int(h[actor][\"sex_count\"]) >= int(d[\"unlock_doggy_count\"]) or maxi(state.param(id, actor, \"pleasure\"), state.dev_part(id, actor, \"vagina\")) >= int(d[\"unlock_doggy_dev\"]):",
+		"scene_sex_options.unlocked doggy"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\t\t\"cowgirl\":\n\t\t\tif state.param(id, actor, \"pleasure\") >= int(d[\"unlock_cowgirl_dev\"]):",
+		"\t\t\"cowgirl\":\n\t\t\tif maxi(state.param(id, actor, \"pleasure\"), state.dev_part(id, actor, \"vagina\")) >= int(d[\"unlock_cowgirl_dev\"]):",
+		"scene_sex_options.unlocked cowgirl"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\t\t\"oral\":\n\t\t\tif Relations.is_loverish(state, id, actor) or state.dev(id, actor) >= int(d[\"unlock_oral_dev\"]):",
+		"\t\t\"oral\":\n\t\t\tif Relations.is_loverish(state, id, actor) or maxi(state.dev(id, actor), state.dev_part(id, actor, \"mouth\")) >= int(d[\"unlock_oral_dev\"]):",
+		"scene_sex_options.unlocked oral"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\tor state.param(id, actor, \"pleasure\") >= int(d[\"accept_%s_dev\" % stage])",
+		"\tor maxi(state.param(id, actor, \"pleasure\"), DevParts.stage_dev(state, id, actor, stage)) >= int(d[\"accept_%s_dev\" % stage])",
+		"scene_sex_options.stage_ok"
+	)
+	return r
+
+
+static func _patch_heroine_page(src: String) -> Dictionary:
+	var r := _replace_once(
+		src,
+		"\trows = _kit.rows(_kit.fixed_card(right, \"開発度\", _so.H_DEV))",
+		"\trows = _kit.rows(_kit.fixed_card(right, \"開発度\", _so.H_DEV + 135))",
+		"heroine_page.H_DEV"
+	)
+	if not bool(r["ok"]):
+		return r
+	var anchor := "\t\tif dsd != side:\n\t\t\tdr.modulate = Color(1, 1, 1, 0.4)"
+	var inject := anchor + "\n\tprint(\"[DevParts] heroine_page rows=\", DevParts.PARTS.size(), \" side=\", side)\n\tfor part in DevParts.PARTS:\n\t\tvar pv: int = s.dev_part(id, side, part)\n\t\t_kit.kv(rows, \"  \" + DevParts.label_for(part), _stat_c(\"pleasure\", pv, s.status_level(\"pleasure\", pv)), CardKit.side_color(side))"
+	return _replace_once(r["text"], anchor, inject, "heroine_page.dev_parts rows")
+
+
+static func _patch_commands(src: String) -> Dictionary:
+	var r := _replace_once(
+		src,
+		"\t\tout.append({\"cmd\": cmd, \"ok\": r[\"ok\"], \"reason\": r[\"reason\"]})\n\treturn out",
+		"\t\tout.append({\"cmd\": cmd, \"ok\": r[\"ok\"], \"reason\": r[\"reason\"]})\n\tif tk == \"heroine\":\n\t\tout.append_array(DevParts.extra_commands(state, target))\n\treturn out",
+		"commands.list_for extra_commands"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\tvar out: = {\"messages\": [], \"ended_slot\": false}\n\ttarget = effective_target(cmd, target)",
+		"\tvar out: = {\"messages\": [], \"ended_slot\": false}\n\tif str(cmd.get(\"id\", \"\")).begins_with(\"dev_part_\"):\n\t\tif state.ap < 1:\n\t\t\tout[\"messages\"].append(I18n.t(\"APが足りない\"))\n\t\t\treturn out\n\t\tout[\"messages\"].append_array(DevParts.execute_nonsex_command(state, target, str(cmd[\"id\"])))\n\t\t_pay(state, 1, out[\"messages\"])\n\t\treturn out\n\ttarget = effective_target(cmd, target)",
+		"commands.execute dev_part_"
+	)
+	if not bool(r["ok"]):
+		return r
+	var anchor := "\tif cmd.get(\"jealousy_trigger\", false):\n\t\tmsgs.append_array(EventsLove.on_intimacy(state, \"pc\", target, cmd))"
+	var inject := anchor + "\n\tif not cmd.get(\"enters_intimate\", false):\n\t\tmsgs.append_array(DevParts.nonsex_pc(state, target, str(cmd[\"id\"])))"
+	return _replace_once(r["text"], anchor, inject, "commands.nonsex_pc")
+
+
+static func _patch_rival(src: String) -> Dictionary:
+	var anchor := "\t\t\tif visible:\n\t\t\t\tmsgs.append(Dialogue.line(state, id, \"rival_\" + step, {\"target\": \"rival\"}))"
+	var inject := anchor + "\n\t\t\tmsgs.append_array(DevParts.nonsex_rival(state, id, step, visible))"
+	return _replace_once(src, anchor, inject, "rival.do_step nonsex_rival")
+
+
+static func _patch_events_rumor(src: String) -> Dictionary:
+	var anchor := "\t\tif not line.is_empty():\n\t\t\tmsgs.append(line)\n\treturn msgs"
+	var inject := "\t\tif not line.is_empty():\n\t\t\tmsgs.append(line)\n\tmsgs.append_array(DevParts.gather_react(state, picked))\n\treturn msgs"
+	return _replace_once(src, anchor, inject, "events_rumor.gather_chat")
+
+
+func _parse_args(args: PackedStringArray) -> Dictionary:
+	var out := {
+		"validate_only": false,
+		"patch_from": "",
+		"patch_to": "",
+		"out": "dist",
+	}
+	var i := 0
+	while i < args.size():
+		var a := args[i]
+		if a == "--validate-only":
+			out["validate_only"] = true
+		elif a == "--patch-from" and i + 1 < args.size():
+			i += 1
+			out["patch_from"] = args[i]
+		elif a == "--patch-to" and i + 1 < args.size():
+			i += 1
+			out["patch_to"] = args[i]
+		elif a == "--out" and i + 1 < args.size():
+			i += 1
+			out["out"] = args[i]
+		i += 1
+	return out

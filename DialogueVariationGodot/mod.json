@@ -1,0 +1,20 @@
+{
+  "mod_id": "dialogue_variation",
+  "mod_version": "1.0.0",
+  "schema_version": 1,
+  "target_base_version": "1.07.5",
+  "base_data_fingerprint": "817ab95e0f51d41d69fd72552fc787e97b3c89991c61b8504a4e61eed1a5d936",
+  "patch_prefix": "ふしだら幻想郷_patch_",
+  "characters": [
+    "marisa",
+    "reimu",
+    "sakuya",
+    "sanae"
+  ],
+  "locales": [
+    "ja",
+    "en",
+    "ko",
+    "zh_CN"
+  ]
+}
