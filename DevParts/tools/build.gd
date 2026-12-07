@@ -17,7 +17,7 @@ const CHAR_CSVS := {
 	"sanae": "Sanae.csv",
 }
 
-const VALID_CONTEXTS := ["scene", "nonsex", "gather", "oblivious_mc", "oblivious_rival", "little_act"]
+const VALID_CONTEXTS := ["scene", "nonsex", "gather", "oblivious_mc", "oblivious_rival", "little_act", "bystander"]
 const VALID_STATES := ["default", "lover", "pc_lover_by_rival", "rival_lover_by_pc", "coerced", "drunk", "with_rival"]
 const VALID_PARTS := ["breast", "mouth", "ass", "clit", "vagina", "*"]
 const VALID_TIERS := ["low", "mid", "high", "forced", "*"]

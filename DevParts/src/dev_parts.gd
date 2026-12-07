@@ -324,19 +324,59 @@ static func nonsex_pc(state: State, target: String, cmd_id: String) -> Array:
 	ensure_heroine(h)
 	var states := resolve_states(state, target, "pc")
 	if cmd_id == "g_talk" or cmd_id == "talk":
-		var best_part := _best_developed_part(h, 30)
-		if best_part.is_empty() or state.rng.randf() >= 0.45:
-			return []
-		var v: int = effective_part(h, best_part)
-		var compare := compare_for(h, best_part, "pc")
 		var msgs := []
-		var line := _pick_line(target, "gather", states, best_part, _tier(v), compare, state.short_name(target), state.name_of("pc"), state.name_of("rival"), state.rng, state.name_of("pc"))
-		if not line.is_empty():
-			_set_peek(state, target, best_part)
-			msgs.append(line)
-			_maybe_append_oblivious(msgs, state, target, "pc", states, best_part, _tier(v), compare)
+		if state.room_of("rival") == state.pc.get("room", ""):
+			var rival_rel := str(h["rival"].get("relation", "stranger"))
+			var rival_aff := int(h["rival"].get("affection", 0))
+			var pc_aff := int(h["pc"].get("affection", 0))
+			var rv_coerced := rival_rel == "coerced" or int(h["rival"].get("weakness", 0)) > 0 or Tags.derive(state, target).has("coerced")
+			if rv_coerced:
+				msgs.append_array(_maybe_blackmail_harass(state, target, h, "rival", "pc"))
+			elif rival_rel == "lover" or rival_aff > pc_aff + 15:
+				var tri_states: Array[String] = ["with_rival", "rival_lover_by_pc", "default"]
+				var tri_line := _pick_line(target, "bystander", tri_states, "*", "*", "*", state.short_name(target), state.name_of("rival"), state.name_of("rival"), state.rng, state.name_of("pc"))
+				if tri_line.is_empty():
+					tri_line = "%s glanced past %s and focused on %s instead." % [state.short_name(target), state.name_of("pc"), state.name_of("rival")] if _is_en() else "%sは%sを軽く流し、%sの方へ視線を向けた。" % [state.short_name(target), state.name_of("pc"), state.name_of("rival")]
+				var tri_tags := Tags.derive(state, target)
+				tri_tags.append("with_rival")
+				Dialogue.note_reaction(state, target, {"text": [tri_line], "tags": tri_tags}, "triangular_rival_focus")
+				msgs.append(tri_line)
+				return msgs
+		var best_part := _best_developed_part(h, 30)
+		if not best_part.is_empty() and state.rng.randf() < 0.45:
+			var v: int = effective_part(h, best_part)
+			var compare := compare_for(h, best_part, "pc")
+			var line := _pick_line(target, "gather", states, best_part, _tier(v), compare, state.short_name(target), state.name_of("pc"), state.name_of("rival"), state.rng, state.name_of("pc"))
+			if not line.is_empty():
+				_set_peek(state, target, best_part)
+				msgs.append(line)
+				_maybe_append_oblivious(msgs, state, target, "pc", states, best_part, _tier(v), compare)
+		msgs.append_array(maybe_little_act(state, target, false))
 		return msgs
+	if state.room_of(target) == state.pc.get("room", ""):
+		return maybe_little_act(state, target, false)
 	return []
+
+
+static func _maybe_blackmail_harass(state: State, id: String, h: Dictionary, harasser: String, oblivious: String) -> Array:
+	var succeeded := state.rng.randf() < 0.45
+	var sname := state.short_name(id)
+	var hname := state.name_of(harasser)
+	var oname := state.name_of(oblivious)
+	var tags := Tags.derive(state, id)
+	tags.append("coerced")
+	if succeeded:
+		h["self"]["mood"] = clampi(int(h["self"].get("mood", 0)) - 2, -50, 50)
+		var states: Array[String] = ["coerced", "default"]
+		var ctx := "oblivious_mc" if oblivious == "pc" else "oblivious_rival"
+		var line := _pick_line(id, ctx, states, "*", "*", "*", sname, hname, state.name_of("rival"), state.rng, state.name_of("pc"))
+		if line.is_empty():
+			line = "%s stiffened as %s quietly pressured her behind %s's back, though %s didn't notice." % [sname, hname, oname, oname] if _is_en() else "%sは%sに気づかれないよう%sから密かに圧をかけられ、思わず身を強張らせた。" % [sname, oname, hname]
+		Dialogue.note_reaction(state, id, {"text": [line], "tags": tags}, "blackmail_harass_%s_oblivious" % oblivious)
+		return [line]
+	var res_line := "%s quietly brushed off %s's pressure while %s remained unaware." % [sname, hname, oname] if _is_en() else "%sは%sに気づかれないまま、%sの圧を静かに受け流した。" % [sname, oname, hname]
+	Dialogue.note_reaction(state, id, {"text": [res_line], "tags": tags}, "blackmail_harass_resisted")
+	return [res_line]
 
 
 static func nonsex_rival(state: State, id: String, step: String, visible: bool) -> Array:
@@ -344,15 +384,31 @@ static func nonsex_rival(state: State, id: String, step: String, visible: bool) 
 		return []
 	var h: Dictionary = state.heroines[id]
 	ensure_heroine(h)
+	var msgs := []
+	if visible and (step == "talk" or step == "touch" or step == "kiss"):
+		var pc_rel := str(h["pc"].get("relation", "stranger"))
+		var pc_aff := int(h["pc"].get("affection", 0))
+		var rival_aff := int(h["rival"].get("affection", 0))
+		var pc_coerced := pc_rel == "coerced" or int(h["pc"].get("weakness", 0)) > 0 or Tags.derive(state, id).has("coerced")
+		if pc_coerced:
+			msgs.append_array(_maybe_blackmail_harass(state, id, h, "pc", "rival"))
+		elif pc_rel == "lover" or pc_aff > rival_aff + 15:
+			var tri_states: Array[String] = ["pc_lover_by_rival", "lover", "default"]
+			var tri_line := _pick_line(id, "bystander", tri_states, "*", "*", "*", state.short_name(id), state.name_of("pc"), state.name_of("rival"), state.rng, state.name_of("pc"))
+			if tri_line.is_empty():
+				tri_line = "%s brushed off %s and looked toward %s instead." % [state.short_name(id), state.name_of("rival"), state.name_of("pc")] if _is_en() else "%sは%sを軽くかわし、%sの方へ視線を向けた。" % [state.short_name(id), state.name_of("rival"), state.name_of("pc")]
+			var tri_tags := Tags.derive(state, id)
+			tri_tags.append("lover")
+			Dialogue.note_reaction(state, id, {"text": [tri_line], "tags": tri_tags}, "triangular_pc_focus")
+			msgs.append(tri_line)
 	var part := ""
 	if step == "kiss":
 		part = "mouth"
 	elif step == "touch":
 		part = "breast" if state.rng.randf() < 0.7 else "ass"
 	if part.is_empty():
-		return []
+		return msgs
 	DevLog.debug("Rival", "nonsex step=%s part=%s visible=%s" % [step, part, str(visible)])
-	var msgs := []
 	if visible:
 		var v: int = effective_part(h, part)
 		var compare := compare_for(h, part, "rival")
@@ -557,6 +613,17 @@ static func extra_commands(state: State, target: String) -> Array:
 	return out
 
 
+static func _accepts_part_interaction(state: State, id: String, h: Dictionary, part: String) -> bool:
+	var pc_rel := str(h["pc"].get("relation", "stranger"))
+	var tags := Tags.derive(state, id)
+	if pc_rel == "lover" or tags.has("hypno") or int(h["self"].get("drunk", 0)) > 0 or effective_part(h, part) >= 40:
+		return true
+	var aff := int(h["pc"].get("affection", 0))
+	var mood := int(h["self"].get("mood", 0))
+	var chance := clampf(0.35 + float(aff) * 0.008 + float(mood) * 0.006, 0.15, 0.95)
+	return state.rng.randf() < chance
+
+
 static func execute_nonsex_command(state: State, target: String, cmd_id: String) -> Array:
 	if not state.heroines.has(target):
 		return []
@@ -565,11 +632,23 @@ static func execute_nonsex_command(state: State, target: String, cmd_id: String)
 		return []
 	var h: Dictionary = state.heroines[target]
 	ensure_heroine(h)
-	var gain := state.rng.randi_range(GAIN_MIN, GAIN_MAX)
 	var v: int = effective_part(h, part)
 	var compare := compare_for(h, part, "pc")
 	var states := resolve_states(state, target, "pc")
 	var msgs := []
+	if not _accepts_part_interaction(state, target, h, part):
+		h["self"]["mood"] = clampi(int(h["self"].get("mood", 0)) - state.rng.randi_range(4, 8), -50, 50)
+		var ref_line := "%s pulled back, looking uncomfortable with %s's sudden touch." % [state.short_name(target), state.name_of("pc")] if _is_en() else "%sは%sの手をそっと払いのけ、気まずそうに距離を取った。" % [state.short_name(target), state.name_of("pc")]
+		var ref_tags := Tags.derive(state, target)
+		ref_tags.append("refused")
+		Dialogue.note_reaction(state, target, {"text": [ref_line], "tags": ref_tags}, cmd_id + "_refused")
+		msgs.append(ref_line)
+		state.mark_met(target, "pc")
+		return msgs
+	var gain := state.rng.randi_range(GAIN_MIN, GAIN_MAX)
+	var mood_delta := state.rng.randi_range(3, 6) if str(h["pc"].get("relation", "")) == "lover" else state.rng.randi_range(1, 3)
+	h["self"]["mood"] = clampi(int(h["self"].get("mood", 0)) + mood_delta, -50, 50)
+	h["self"]["arousal"] = clampi(int(h["self"].get("arousal", 0)) + state.rng.randi_range(3, 5), 0, 100)
 	var line := _pick_line(target, "nonsex", states, part, _tier(v), compare, state.short_name(target), state.name_of("pc"), state.name_of("rival"), state.rng, state.name_of("pc"))
 	record_interaction(h, "pc", part, gain)
 	if not line.is_empty():
