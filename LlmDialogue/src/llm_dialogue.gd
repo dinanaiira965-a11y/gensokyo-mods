@@ -113,3 +113,110 @@ static func save_generated_dv(heroine: String, key: String, state_name: String, 
 	else:
 		f.seek_end()
 	f.store_csv_line([key, state_name, ";".join(tags), "", line, line, line, line, face, "llm:" + model, "false", "false", "true", "false", ""])
+
+
+static func request_line_live(host: Node, heroine: String, key: String, state_name: String, tags: Array, recent_lines: Array, on_done: Callable) -> void:
+	var cfg := load_config()
+	if not bool(cfg.get("enabled", false)) or host == null:
+		on_done.call({"ok": false})
+		return
+	var http := HTTPRequest.new()
+	http.timeout = float(cfg.get("timeout_sec", 12.0))
+	host.add_child(http)
+	var headers := ["Content-Type: application/json"]
+	var api_key := str(cfg.get("api_key", "")).strip_edges()
+	if not api_key.is_empty():
+		headers.append("Authorization: Bearer " + api_key)
+	var payload := build_payload(cfg, heroine, key, state_name, tags, recent_lines)
+	http.request_completed.connect(func(_res: int, code: int, _hdrs: PackedStringArray, body: PackedByteArray) -> void:
+		if is_instance_valid(http):
+			http.queue_free()
+		if code != 200:
+			on_done.call({"ok": false, "code": code})
+			return
+		var parsed := parse_llm_response(body.get_string_from_utf8())
+		if bool(parsed.get("ok", false)):
+			var hs_tags := filter_high_signal_tags(tags)
+			save_generated_dv(heroine, key, state_name, hs_tags, str(parsed["line"]), str(parsed["face"]), str(cfg.get("model", "")))
+		on_done.call(parsed)
+	)
+	var err := http.request(str(cfg.get("api_url", "")), headers, HTTPClient.METHOD_POST, JSON.stringify(payload))
+	if err != OK:
+		http.queue_free()
+		on_done.call({"ok": false, "err": err})
+
+
+static func build_options_panel(p: VBoxContainer) -> void:
+	if p == null:
+		return
+	var cfg := load_config()
+	var title := Label.new()
+	title.text = "LLM Dialogue (Experimental)"
+	p.add_child(title)
+
+	var toggle := CheckButton.new()
+	toggle.text = "Enable LLM Dialogue"
+	toggle.button_pressed = bool(cfg.get("enabled", false))
+	toggle.toggled.connect(func(on: bool) -> void:
+		var c := load_config()
+		c["enabled"] = on
+		save_config(c)
+	)
+	p.add_child(toggle)
+
+	var url_edit := LineEdit.new()
+	url_edit.placeholder_text = "API URL (e.g. http://localhost:11434/v1/chat/completions)"
+	url_edit.text = str(cfg.get("api_url", ""))
+	url_edit.text_changed.connect(func(t: String) -> void:
+		var c := load_config()
+		c["api_url"] = t.strip_edges()
+		save_config(c)
+	)
+	p.add_child(url_edit)
+
+	var key_edit := LineEdit.new()
+	key_edit.secret = true
+	key_edit.placeholder_text = "API Key (leave blank for local Ollama)"
+	key_edit.text = str(cfg.get("api_key", ""))
+	key_edit.text_changed.connect(func(t: String) -> void:
+		var c := load_config()
+		c["api_key"] = t.strip_edges()
+		save_config(c)
+	)
+	p.add_child(key_edit)
+
+	var model_edit := LineEdit.new()
+	model_edit.placeholder_text = "Model (e.g. qwen2.5:7b, gpt-4o-mini)"
+	model_edit.text = str(cfg.get("model", ""))
+	model_edit.text_changed.connect(func(t: String) -> void:
+		var c := load_config()
+		c["model"] = t.strip_edges()
+		save_config(c)
+	)
+	p.add_child(model_edit)
+
+	var prompt_edit := TextEdit.new()
+	prompt_edit.custom_minimum_size = Vector2(0, 80)
+	prompt_edit.text = str(cfg.get("system_prompt", DEFAULT_SYSTEM_PROMPT))
+	prompt_edit.text_changed.connect(func() -> void:
+		var c := load_config()
+		c["system_prompt"] = prompt_edit.text
+		save_config(c)
+	)
+	p.add_child(prompt_edit)
+
+	var status := Label.new()
+	var test_btn := Button.new()
+	test_btn.text = "Test Connection"
+	test_btn.pressed.connect(func() -> void:
+		status.text = "Testing..."
+		var c := load_config()
+		c["enabled"] = true
+		save_config(c)
+		request_line_live(p, "Marisa", "talk", "default", [], [], func(res: Dictionary) -> void:
+			if is_instance_valid(status):
+				status.text = "OK: " + str(res.get("line", "")) if bool(res.get("ok", false)) else "Failed (check URL/key/model)"
+		)
+	)
+	p.add_child(test_btn)
+	p.add_child(status)

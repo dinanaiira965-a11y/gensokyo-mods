@@ -1,5 +1,8 @@
 # GensokyoMod Bundle (`DialogueVariationGodot` + `DevParts` + `ForeplayCgFix`)
 
+> [!CAUTION]
+> **Do It At Your Own Risk:** These unofficial mods are provided "as is" without any warranty. Back up your saves before installing, and **read each mod's individual `README.md`** (especially [LlmDialogue/README.md](LlmDialogue/README.md)) before using it—the author is not responsible for any game issues, save corruption, API costs, or unexpected behavior.
+
 A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1.07.5)**, packaged into a single drop-in `.pck` archive via `PatchLoader`.
 
 ---
@@ -36,8 +39,10 @@ A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1
 > - **Filename Convention:** Keep the exact filename `ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck` (do **not** rename it). `PatchLoader` relies on the `<title>_patch_<from>-<to>.pck` naming convention to chain `1.07.5 → 1.07.5.1`.
 
 1. Keep your official `ふしだら幻想郷_patch_1.05-1.07.5.pck` in the game executable folder.
-2. Download `ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck` from the [Releases](https://github.com/dinanaiira965-a11y/gensokyo-mods/releases) page (or build it into `Mods/Bundle/dist/`) and place it in the same folder.
-3. Launch the game normally (`PatchLoader` chains `1.07.5 → 1.07.5.1` automatically).
+2. Download from the [Releases](https://github.com/dinanaiira965-a11y/gensokyo-mods/releases) page and place in the same folder:
+   - `ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck` — **Main offline bundle** (`DialogueVariationGodot` + `DevParts` + `ForeplayCgFix`)
+   - `ふしだら幻想郷_patch_1.07.5.1-1.07.5.2.pck` — **Optional `LlmDialogue` add-on** (*experimental / untested*; read [LlmDialogue/README.md](LlmDialogue/README.md) first)
+3. Launch the game normally (`PatchLoader` chains `1.07.5 → 1.07.5.1 → 1.07.5.2` automatically).
 
 ---
 

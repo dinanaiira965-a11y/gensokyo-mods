@@ -1,7 +1,7 @@
 # LlmDialogue (Experimental / Untested)
 
 > [!WARNING]
-> **Status: Untested in live gameplay.** This add-on mod has been implemented and unit-tested offline, but has **not yet been tested in-game** against a live local or cloud LLM endpoint.
+> **Status: Untested in live gameplay. Do It At Your Own Risk:** This add-on mod has been implemented and unit-tested offline, but has **not yet been tested in-game** against a live local or cloud LLM endpoint. You are responsible for your own API keys, usage costs, and backups—the author is not responsible for any issues.
 
 An optional, standalone add-on `.pck` (`ふしだら幻想郷_patch_1.07.5.1-1.07.5.2.pck`) for **ふしだら幻想郷** that calls any **OpenAI-compatible `/v1/chat/completions`** API (local **Ollama / LM Studio** or cloud **OpenAI / OpenRouter / Gemini**) at runtime to generate missing `state × tag` dialogue, display it in-game, and save it to CSVs for community sharing.
 
