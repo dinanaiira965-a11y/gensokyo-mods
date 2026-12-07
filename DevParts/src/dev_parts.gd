@@ -2,10 +2,13 @@ class_name DevParts
 extends RefCounted
 ## Per-body-part development tracking, randomized growth, gates, and state/CSV-driven reactions.
 
+const DevLog = preload("res://Mods/DevParts/src/dev_log.gd")
+
 const PARTS := ["breast", "mouth", "ass", "clit", "vagina"]
 const PARAM_MAX := 100
 const GAIN_MIN := 1
 const GAIN_MAX := 5
+const COMPARE_THRESHOLD := 5
 const DIALOGUE_JSON_PATH := "res://data/dev_parts_dialogue.json"
 
 const ACT_PARTS := {
@@ -45,8 +48,9 @@ const PLACEHOLDER_ACT := {
 
 static var _dialogue_cache: Dictionary = {}
 static var _dialogue_loaded := false
-static var pending_rival_steps_min := 1
-static var pending_rival_steps_max := 1
+
+const EXTRA_TURNS_OFF := -1
+const EXTRA_TURNS_MAX := 2
 
 
 static func blank() -> Dictionary:
@@ -54,6 +58,17 @@ static func blank() -> Dictionary:
 	for p in PARTS:
 		out[p] = 0
 	return out
+
+
+static func blank_counts() -> Dictionary:
+	var out := {}
+	for p in PARTS:
+		out[p] = {"pc": 0, "rival": 0}
+	return out
+
+
+static func blank_heroine() -> Dictionary:
+	return {"parts": blank(), "overall": 0, "counts": blank_counts()}
 
 
 static func ensure(side: Dictionary) -> void:
@@ -68,6 +83,45 @@ static func ensure(side: Dictionary) -> void:
 			dp[p] = clampi(int(dp[p]), 0, PARAM_MAX)
 
 
+static func ensure_heroine(h: Dictionary) -> void:
+	var bd: Variant = h.get("body_dev")
+	if typeof(bd) != TYPE_DICTIONARY:
+		bd = blank_heroine()
+		var pc: Dictionary = {}
+		if typeof(h.get("pc")) == TYPE_DICTIONARY:
+			pc = h["pc"]
+		var rv: Dictionary = {}
+		if typeof(h.get("rival")) == TYPE_DICTIONARY:
+			rv = h["rival"]
+		var pc_dp: Dictionary = {}
+		if typeof(pc.get("dev_parts")) == TYPE_DICTIONARY:
+			pc_dp = pc["dev_parts"]
+		var rv_dp: Dictionary = {}
+		if typeof(rv.get("dev_parts")) == TYPE_DICTIONARY:
+			rv_dp = rv["dev_parts"]
+		for p in PARTS:
+			(bd["parts"] as Dictionary)[p] = maxi(int(pc_dp.get(p, 0)), int(rv_dp.get(p, 0)))
+		bd["overall"] = maxi(int(pc.get("dev", 0)), int(rv.get("dev", 0)))
+		h["body_dev"] = bd
+		DevLog.debug("BodyDev", "migrated old save: parts=%s overall=%d" % [str((bd as Dictionary)["parts"]), int((bd as Dictionary)["overall"])])
+	var body: Dictionary = h["body_dev"]
+	if typeof(body.get("parts")) != TYPE_DICTIONARY:
+		body["parts"] = blank()
+	if typeof(body.get("counts")) != TYPE_DICTIONARY:
+		body["counts"] = blank_counts()
+	for p in PARTS:
+		(body["parts"] as Dictionary)[p] = clampi(int((body["parts"] as Dictionary).get(p, 0)), 0, PARAM_MAX)
+		var c: Variant = (body["counts"] as Dictionary).get(p)
+		if typeof(c) != TYPE_DICTIONARY:
+			(body["counts"] as Dictionary)[p] = {"pc": 0, "rival": 0}
+		else:
+			(c as Dictionary)["pc"] = maxi(0, int(c.get("pc", 0)))
+			(c as Dictionary)["rival"] = maxi(0, int(c.get("rival", 0)))
+	body["overall"] = clampi(int(body.get("overall", 0)), 0, PARAM_MAX)
+	for p in PARTS:
+		body["overall"] = maxi(int(body["overall"]), int((body["parts"] as Dictionary)[p]))
+
+
 static func value(side: Dictionary, part: String) -> int:
 	if not PARTS.has(part):
 		return 0
@@ -77,17 +131,77 @@ static func value(side: Dictionary, part: String) -> int:
 	return clampi(int((dp as Dictionary).get(part, 0)), 0, PARAM_MAX)
 
 
-static func apply_act(side: Dictionary, act: String, rng: RandomNumberGenerator = null) -> void:
+static func part_value(h: Dictionary, part: String) -> int:
+	if not PARTS.has(part):
+		return 0
+	ensure_heroine(h)
+	return int((h["body_dev"]["parts"] as Dictionary).get(part, 0))
+
+
+static func overall(h: Dictionary) -> int:
+	ensure_heroine(h)
+	return int(h["body_dev"].get("overall", 0))
+
+
+static func count_of(h: Dictionary, part: String, actor: String) -> int:
+	if not PARTS.has(part):
+		return 0
+	ensure_heroine(h)
+	var c: Dictionary = (h["body_dev"]["counts"] as Dictionary)[part]
+	return maxi(0, int(c.get(actor, 0)))
+
+
+static func total_count(h: Dictionary, part: String) -> int:
+	return count_of(h, part, "pc") + count_of(h, part, "rival")
+
+
+static func count_tier_value(total: int) -> int:
+	if total >= 70:
+		return 70
+	if total >= 30:
+		return 30
+	return 0
+
+
+static func effective_part(h: Dictionary, part: String) -> int:
+	return maxi(part_value(h, part), count_tier_value(total_count(h, part)))
+
+
+static func compare_for(h: Dictionary, part: String, actor: String) -> String:
+	var pc_ct := count_of(h, part, "pc")
+	var rv_ct := count_of(h, part, "rival")
+	var delta := pc_ct - rv_ct if actor == "pc" else rv_ct - pc_ct
+	var result := "even"
+	if delta <= -COMPARE_THRESHOLD:
+		result = "behind"
+	elif delta >= COMPARE_THRESHOLD:
+		result = "ahead"
+	DevLog.trace("Compare", "part=%s actor=%s pc=%d rival=%d delta=%d -> %s" % [part, actor, pc_ct, rv_ct, delta, result])
+	return result
+
+
+static func record_interaction(h: Dictionary, actor: String, part: String, gain: int) -> void:
+	if not PARTS.has(part):
+		return
+	ensure_heroine(h)
+	var body: Dictionary = h["body_dev"]
+	(body["parts"] as Dictionary)[part] = clampi(int((body["parts"] as Dictionary).get(part, 0)) + gain, 0, PARAM_MAX)
+	var c: Dictionary = (body["counts"] as Dictionary)[part]
+	c[actor] = int(c.get(actor, 0)) + 1
+	body["overall"] = maxi(int(body.get("overall", 0)), int((body["parts"] as Dictionary)[part]))
+	DevLog.trace("BodyDev", "actor=%s part=%s gain=%d value=%d pc=%d rival=%d overall=%d" % [
+		actor, part, gain, int((body["parts"] as Dictionary)[part]),
+		int(c.get("pc", 0)), int(c.get("rival", 0)), int(body["overall"])
+	])
+
+
+static func apply_act(h: Dictionary, actor: String, act: String, rng: RandomNumberGenerator = null) -> void:
 	if not ACT_PARTS.has(act):
 		return
-	ensure(side)
-	var dp: Dictionary = side["dev_parts"]
 	var mapping: Dictionary = ACT_PARTS[act]
 	for part in mapping.keys():
-		if not PARTS.has(part):
-			continue
 		var gain := rng.randi_range(GAIN_MIN, GAIN_MAX) if rng != null else randi_range(GAIN_MIN, GAIN_MAX)
-		dp[part] = clampi(int(dp.get(part, 0)) + gain, 0, PARAM_MAX)
+		record_interaction(h, actor, str(part), gain)
 
 
 static func add_part(side: Dictionary, part: String, amount: int) -> void:
@@ -99,17 +213,17 @@ static func add_part(side: Dictionary, part: String, amount: int) -> void:
 
 
 static func stage_dev(state: State, id: String, actor: String, stage: String) -> int:
-	var side: Dictionary = state.heroines[id][actor]
+	var h: Dictionary = state.heroines[id]
 	match stage:
 		"touch":
-			return value(side, "breast")
+			return effective_part(h, "breast")
 		"caress":
 			return maxi(
-				value(side, "mouth"),
-				maxi(value(side, "vagina"), value(side, "clit"))
+				effective_part(h, "mouth"),
+				maxi(effective_part(h, "vagina"), effective_part(h, "clit"))
 			)
 		"lick":
-			return value(side, "clit")
+			return effective_part(h, "clit")
 	return 0
 
 
@@ -195,30 +309,32 @@ static func part_react(state: State, id: String, act_id: String, actor: String, 
 	seen[tag_key] = true
 	sc["_dev_part_react_seen"] = seen
 
-	var v: int = value(state.heroines[id][actor], picked_part)
+	var v: int = effective_part(state.heroines[id], picked_part)
 	var states := resolve_states(state, id, actor, tags)
-	var line := _pick_line(id, "scene", states, picked_part, _tier(v), state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng)
+	var compare := compare_for(state.heroines[id], picked_part, actor)
+	var line := _pick_line(id, "scene", states, picked_part, _tier(v), compare, state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng, state.name_of("pc"))
 	return [] if line.is_empty() else [line]
 
 
 static func nonsex_pc(state: State, target: String, cmd_id: String) -> Array:
-	print("[DevParts] nonsex_pc target=", target, " cmd=", cmd_id)
+	DevLog.debug("DevParts", "nonsex_pc target=%s cmd=%s" % [target, cmd_id])
 	if not state.heroines.has(target):
 		return []
-	var side: Dictionary = state.heroines[target]["pc"]
-	ensure(side)
+	var h: Dictionary = state.heroines[target]
+	ensure_heroine(h)
 	var states := resolve_states(state, target, "pc")
 	if cmd_id == "g_talk" or cmd_id == "talk":
-		var best_part := _best_developed_part(side, 30)
+		var best_part := _best_developed_part(h, 30)
 		if best_part.is_empty() or state.rng.randf() >= 0.45:
 			return []
-		var v: int = value(side, best_part)
+		var v: int = effective_part(h, best_part)
+		var compare := compare_for(h, best_part, "pc")
 		var msgs := []
-		var line := _pick_line(target, "gather", states, best_part, _tier(v), state.short_name(target), state.name_of("pc"), state.name_of("rival"), state.rng)
+		var line := _pick_line(target, "gather", states, best_part, _tier(v), compare, state.short_name(target), state.name_of("pc"), state.name_of("rival"), state.rng, state.name_of("pc"))
 		if not line.is_empty():
 			_set_peek(state, target, best_part)
 			msgs.append(line)
-			_maybe_append_oblivious(msgs, state, target, "pc", states, best_part, _tier(v))
+			_maybe_append_oblivious(msgs, state, target, "pc", states, best_part, _tier(v), compare)
 		return msgs
 	return []
 
@@ -226,25 +342,27 @@ static func nonsex_pc(state: State, target: String, cmd_id: String) -> Array:
 static func nonsex_rival(state: State, id: String, step: String, visible: bool) -> Array:
 	if not state.heroines.has(id):
 		return []
-	var side: Dictionary = state.heroines[id]["rival"]
-	ensure(side)
+	var h: Dictionary = state.heroines[id]
+	ensure_heroine(h)
 	var part := ""
 	if step == "kiss":
 		part = "mouth"
-		add_part(side, part, 1)
 	elif step == "touch":
 		part = "breast" if state.rng.randf() < 0.7 else "ass"
-		add_part(side, part, 1)
-	if not visible or part.is_empty():
+	if part.is_empty():
 		return []
-	var v: int = value(side, part)
-	var states := resolve_states(state, id, "rival")
+	DevLog.debug("Rival", "nonsex step=%s part=%s visible=%s" % [step, part, str(visible)])
 	var msgs := []
-	var line := _pick_line(id, "nonsex", states, part, _tier(v), state.short_name(id), state.name_of("rival"), state.name_of("rival"), state.rng)
-	if not line.is_empty():
-		_set_peek(state, id, part)
-		msgs.append(line)
-		_maybe_append_oblivious(msgs, state, id, "rival", states, part, _tier(v))
+	if visible:
+		var v: int = effective_part(h, part)
+		var compare := compare_for(h, part, "rival")
+		var states := resolve_states(state, id, "rival")
+		var line := _pick_line(id, "nonsex", states, part, _tier(v), compare, state.short_name(id), state.name_of("rival"), state.name_of("rival"), state.rng, state.name_of("pc"))
+		if not line.is_empty():
+			_set_peek(state, id, part)
+			msgs.append(line)
+			_maybe_append_oblivious(msgs, state, id, "rival", states, part, _tier(v), compare)
+	record_interaction(h, "rival", part, 1)
 	return msgs
 
 
@@ -257,37 +375,39 @@ static func gather_react(state: State, picked: Array) -> Array:
 		for actor in ["pc", "rival"]:
 			if actor == "rival" and state.room_of(id) != state.room_of("rival"):
 				continue
-			var side: Dictionary = state.heroines[id][actor]
-			var best_part := _best_developed_part(side, 30)
+			var h: Dictionary = state.heroines[id]
+			ensure_heroine(h)
+			var best_part := _best_developed_part(h, 30)
 			if not best_part.is_empty() and state.rng.randf() < 0.30:
-				var v: int = value(side, best_part)
+				var v: int = effective_part(h, best_part)
 				var states := resolve_states(state, id, actor)
-				var line := _pick_line(id, "gather", states, best_part, _tier(v), state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng)
+				var compare := compare_for(h, best_part, actor)
+				var line := _pick_line(id, "gather", states, best_part, _tier(v), compare, state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng, state.name_of("pc"))
 				if not line.is_empty():
 					_set_peek(state, id, best_part)
 					msgs.append(line)
-					_maybe_append_oblivious(msgs, state, id, actor, states, best_part, _tier(v))
+					_maybe_append_oblivious(msgs, state, id, actor, states, best_part, _tier(v), compare)
 				return msgs
 	return msgs
 
 
-static func _maybe_append_oblivious(msgs: Array, state: State, id: String, actor: String, states: Array[String], part: String, tier: String) -> void:
+static func _maybe_append_oblivious(msgs: Array, state: State, id: String, actor: String, states: Array[String], part: String, tier: String, compare: String) -> void:
 	if actor == "rival" and states.has("pc_lover_by_rival") and state.room_of(id) == state.pc.get("room", ""):
-		var ob_mc := _pick_line(id, "oblivious_mc", states, part, tier, state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng)
+		var ob_mc := _pick_line(id, "oblivious_mc", states, part, tier, compare, state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng, state.name_of("pc"))
 		if not ob_mc.is_empty():
 			msgs.append(ob_mc)
 	elif actor == "pc" and states.has("rival_lover_by_pc") and state.room_of(id) == state.room_of("rival"):
-		var ob_rv := _pick_line(id, "oblivious_rival", states, part, tier, state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng)
+		var ob_rv := _pick_line(id, "oblivious_rival", states, part, tier, compare, state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng, state.name_of("pc"))
 		if not ob_rv.is_empty():
 			msgs.append(ob_rv)
 
 
-static func _best_developed_part(side: Dictionary, min_val: int) -> String:
-	ensure(side)
+static func _best_developed_part(h: Dictionary, min_val: int) -> String:
+	ensure_heroine(h)
 	var best_p := ""
 	var best_v := min_val - 1
 	for p in ["breast", "ass", "mouth", "clit", "vagina"]:
-		var v: int = value(side, p)
+		var v: int = effective_part(h, p)
 		if v > best_v:
 			best_v = v
 			best_p = p
@@ -299,24 +419,37 @@ static func _ensure_dialogue_loaded() -> void:
 		return
 	_dialogue_loaded = true
 	if not FileAccess.file_exists(DIALOGUE_JSON_PATH):
+		DevLog.warn("Dialogue", "missing " + DIALOGUE_JSON_PATH)
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DIALOGUE_JSON_PATH))
 	if typeof(parsed) == TYPE_DICTIONARY:
 		_dialogue_cache = parsed
+		DevLog.info("Dialogue", "loaded %d character pools from %s" % [(_dialogue_cache as Dictionary).size(), DIALOGUE_JSON_PATH])
+	else:
+		DevLog.warn("Dialogue", "invalid JSON in " + DIALOGUE_JSON_PATH)
 
 
-static func _pick_line(id: String, context: String, states: Array[String], part: String, tier: String, name: String, actor_name: String, rival_name: String, rng: RandomNumberGenerator = null) -> String:
+static func _pick_line(id: String, context: String, states: Array[String], part: String, tier: String, compare: String, name: String, actor_name: String, rival_name: String, rng: RandomNumberGenerator = null, pc_name: String = "") -> String:
 	_ensure_dialogue_loaded()
 	var char_map: Variant = _dialogue_cache.get(id)
 	if typeof(char_map) != TYPE_DICTIONARY:
+		DevLog.debug("Dialogue", "no character pool id=%s context=%s" % [id, context])
 		return ""
 	var ctx_map: Variant = (char_map as Dictionary).get(context)
 	if typeof(ctx_map) != TYPE_DICTIONARY:
+		DevLog.debug("Dialogue", "no context id=%s context=%s" % [id, context])
 		return ""
 	var cm: Dictionary = ctx_map
 	var pool: Array = []
+	var matched := ""
+	var cmp := compare if not compare.is_empty() else "*"
 	for st in states:
 		var keys := [
+			"%s|%s|%s|%s" % [st, part, tier, cmp],
+			"%s|%s|*|%s" % [st, part, cmp],
+			"%s|%s|%s|*" % [st, part, tier],
+			"%s|*|%s|%s" % [st, tier, cmp],
+			"%s|*|*|%s" % [st, cmp],
 			"%s|%s|%s" % [st, part, tier],
 			"%s|%s|*" % [st, part],
 			"%s|*|%s" % [st, tier],
@@ -325,17 +458,26 @@ static func _pick_line(id: String, context: String, states: Array[String], part:
 		for k in keys:
 			if cm.has(k) and typeof(cm[k]) == TYPE_ARRAY and not (cm[k] as Array).is_empty():
 				pool = cm[k]
+				matched = k
 				break
 		if not pool.is_empty():
 			break
 	if pool.is_empty():
+		DevLog.debug("Dialogue", "no line id=%s context=%s state=%s part=%s tier=%s compare=%s" % [id, context, str(states), part, tier, cmp])
 		return ""
 	var idx := rng.randi_range(0, pool.size() - 1) if rng != null else randi_range(0, pool.size() - 1)
 	var entry: Dictionary = pool[idx]
 	var loc := _locale_key()
 	var tmpl := str(entry.get(loc, entry.get("en", entry.get("ja", ""))))
 	var part_label := label_for(part).to_lower() if _is_en() else label_for(part)
-	return tmpl.format({"name": name, "actor": actor_name, "rival": rival_name, "part": part_label})
+	DevLog.trace("Dialogue", "id=%s context=%s key=%s pool=%d idx=%d" % [id, context, matched, pool.size(), idx])
+	return tmpl.format({
+		"name": name,
+		"actor": actor_name,
+		"rival": rival_name,
+		"pc": pc_name if not pc_name.is_empty() else actor_name,
+		"part": part_label,
+	})
 
 
 static func _set_peek(state: State, id: String, part: String) -> void:
@@ -351,8 +493,13 @@ static func update_open_room_cg(host: Control, s: State) -> void:
 		return
 	var win: ForeplayWindowView = host.get_meta("_dev_parts_cg_win") if host.has_meta("_dev_parts_cg_win") else null
 	if win == null or not is_instance_valid(win):
+		if host.has_meta("_dev_parts_cg_win"):
+			DevLog.warn("CG", "cached foreplay window was freed; recreating")
 		win = ForeplayWindowView.new()
 		host.add_child(win)
+		win.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 12)
+		win.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		win.grow_vertical = Control.GROW_DIRECTION_END
 		host.set_meta("_dev_parts_cg_win", win)
 	var peek_var: Variant = s.flags.get("_dev_parts_peek", null)
 	s.flags.erase("_dev_parts_peek")
@@ -416,38 +563,119 @@ static func execute_nonsex_command(state: State, target: String, cmd_id: String)
 	var part := cmd_id.trim_prefix("dev_part_")
 	if not PARTS.has(part):
 		return []
-	var side: Dictionary = state.heroines[target]["pc"]
-	ensure(side)
+	var h: Dictionary = state.heroines[target]
+	ensure_heroine(h)
 	var gain := state.rng.randi_range(GAIN_MIN, GAIN_MAX)
-	add_part(side, part, gain)
-	var v: int = value(side, part)
+	var v: int = effective_part(h, part)
+	var compare := compare_for(h, part, "pc")
 	var states := resolve_states(state, target, "pc")
 	var msgs := []
-	var line := _pick_line(target, "nonsex", states, part, _tier(v), state.short_name(target), state.name_of("pc"), state.name_of("rival"), state.rng)
+	var line := _pick_line(target, "nonsex", states, part, _tier(v), compare, state.short_name(target), state.name_of("pc"), state.name_of("rival"), state.rng, state.name_of("pc"))
+	record_interaction(h, "pc", part, gain)
 	if not line.is_empty():
 		var render_tags := Tags.derive(state, target)
 		render_tags.append("act:" + ("kiss" if part == "mouth" else part))
 		Dialogue.note_reaction(state, target, {"text": [line], "tags": render_tags}, cmd_id)
 		msgs.append(line)
-		_maybe_append_oblivious(msgs, state, target, "pc", states, part, _tier(v))
+		_maybe_append_oblivious(msgs, state, target, "pc", states, part, _tier(v), compare)
 	_set_peek(state, target, part)
 	state.mark_met(target, "pc")
 	return msgs
 
 
-static func run_rival_steps(state: State, passive: bool) -> Array:
-	if not state.flags.has("rival_steps_min"):
-		state.flags["rival_steps_min"] = pending_rival_steps_min
-		state.flags["rival_steps_max"] = pending_rival_steps_max
-	var min_s := maxi(1, int(state.flags.get("rival_steps_min", 1)))
+static func legacy_extra_turns(min_s: int, max_s: int) -> int:
+	if max_s <= 0:
+		return EXTRA_TURNS_OFF
+	if max_s <= 2:
+		return 0
+	if max_s <= 4:
+		return 1
+	return EXTRA_TURNS_MAX
+
+
+static func budget_with_extra(base: int, extra: int) -> int:
+	if extra < 0:
+		return 0
+	return base + clampi(extra, 0, EXTRA_TURNS_MAX)
+
+
+static func extra_turn_index(tick: int, every: int, ap_max: int) -> int:
+	if every <= 0 or tick <= 0 or tick > ap_max or tick % every == 0:
+		return 0
+	var after := tick - 1
+	if after <= 0 or after % every != 0:
+		return 0
+	return int(after / every)
+
+
+static func elapsed_extra_turns(tick: int, every: int, ap_max: int, limit: int) -> int:
+	var used := 0
+	for t in range(1, tick + 1):
+		if extra_turn_index(t, every, ap_max) > 0:
+			used += 1
+	return mini(used, maxi(0, limit))
+
+
+static func reserved_budget(base: int, extra: int, tick: int, every: int, ap_max: int) -> int:
+	if extra < 0:
+		return 0
+	if extra == 0:
+		return base
+	return base + elapsed_extra_turns(tick, every, ap_max, extra)
+
+
+static func ensure_extra_turns(state: State) -> void:
+	if state.rival.has("extra_turns"):
+		return
+	var min_s := maxi(0, int(state.flags.get("rival_steps_min", 1)))
 	var max_s := maxi(min_s, int(state.flags.get("rival_steps_max", 1)))
-	var count := state.rng.randi_range(min_s, max_s) if max_s > min_s else min_s
-	var msgs := []
-	for _i in range(count):
-		if state.rival.get("gave_up", false) or not state.ongoing_sex.is_empty() or Events.has_pending(state):
-			break
-		msgs.append_array(Rival.step(state, passive)["messages"])
-	return msgs
+	var extra := legacy_extra_turns(min_s, max_s)
+	state.rival["extra_turns"] = extra
+	DevLog.info("Rival", "migrated legacy activity %d-%d -> extra=%d" % [min_s, max_s, extra])
+
+
+static func rival_budget(state: State, base: int) -> int:
+	ensure_extra_turns(state)
+	var extra := int(state.rival.get("extra_turns", 0))
+	if extra < 0:
+		return 0
+	if extra == 0:
+		return base
+	var every := int(state.balance("tick")["npc_every"])
+	return reserved_budget(base, extra, state.tick, every, Clock.ap_max(state))
+
+
+static func run_rival_steps(state: State, passive: bool) -> Array:
+	ensure_extra_turns(state)
+	var extra := int(state.rival.get("extra_turns", 0))
+	if extra < 0:
+		DevLog.debug("Rival", "activity off")
+		return []
+	if state.rival.get("gave_up", false):
+		DevLog.debug("Rival", "skipped: gave_up")
+		return []
+	if not state.ongoing_sex.is_empty():
+		DevLog.debug("Rival", "skipped: ongoing_sex")
+		return []
+	if (SceneSex.active(state) and not SceneSexTime.time_flows(state)) or Events.has_pending(state):
+		DevLog.debug("Rival", "skipped: scene_or_event")
+		return []
+	var res := Rival.step(state, passive)
+	DevLog.debug("Rival", "tick=%d steps=%d/%d extra=%d" % [state.tick, int(state.rival.get("steps", 0)), Rival.actions_per_slot(state), extra])
+	return res["messages"]
+
+
+static func extra_rival_turn(state: State, passive: bool) -> Array:
+	ensure_extra_turns(state)
+	var extra := clampi(int(state.rival.get("extra_turns", 0)), EXTRA_TURNS_OFF, EXTRA_TURNS_MAX)
+	if extra <= 0:
+		return []
+	var every := int(state.balance("tick")["npc_every"])
+	var idx := extra_turn_index(state.tick, every, Clock.ap_max(state))
+	if idx < 1 or idx > extra:
+		return []
+	DevLog.debug("Rival", "extra turn tick=%d index=%d/%d" % [state.tick, idx, extra])
+	return run_rival_steps(state, passive)
 
 
 class _DragScrollHelper extends Node:
@@ -478,51 +706,6 @@ static func enable_drag_scroll(scroll: ScrollContainer) -> void:
 	scroll.add_child(helper)
 
 
-static func set_rival_activity_range(key: String) -> void:
-	var parts := key.split("-")
-	if parts.size() == 2:
-		pending_rival_steps_min = int(parts[0])
-		pending_rival_steps_max = int(parts[1])
-
-
-static func prompt_rival_activity(host: Control, on_done: Callable) -> void:
-	if host == null:
-		on_done.call()
-		return
-	var overlay := ColorRect.new()
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.color = Color(0, 0, 0, 0.55)
-	var panel := PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(360, 0)
-	overlay.add_child(panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	panel.add_child(box)
-	var title := Label.new()
-	title.text = "Rival Activity (Per Time Slot)" if _is_en() else "ライバル行動回数（時間帯ごと）"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var choices := [
-		[1, 1, "Default (1x)" if _is_en() else "標準（1回）"],
-		[1, 3, "Active (1–3x Random)" if _is_en() else "積極的（1〜3回ランダム）"],
-		[1, 4, "Aggressive (1–4x Random)" if _is_en() else "過激（1〜4回ランダム）"],
-	]
-	for c in choices:
-		var btn := Button.new()
-		btn.text = str(c[2])
-		var lo: int = int(c[0])
-		var hi: int = int(c[1])
-		btn.pressed.connect(func() -> void:
-			pending_rival_steps_min = lo
-			pending_rival_steps_max = hi
-			overlay.queue_free()
-			on_done.call()
-		)
-		box.add_child(btn)
-	host.add_child(overlay)
-
-
 static func maybe_little_act(state: State, id: String, passive: bool) -> Array:
 	if passive or not state.heroines.has(id) or SceneSex.active(state):
 		return []
@@ -535,9 +718,11 @@ static func maybe_little_act(state: State, id: String, passive: bool) -> Array:
 	if actor.is_empty() or state.rng.randf() >= 0.35:
 		return []
 	var states := resolve_states(state, id, actor)
-	var line := _pick_line(id, "little_act", states, "*", "*", state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng)
+	var line := _pick_line(id, "little_act", states, "*", "*", "*", state.short_name(id), state.name_of(actor), state.name_of("rival"), state.rng, state.name_of("pc"))
 	if line.is_empty():
+		DevLog.debug("Initiative", "no little_act id=%s actor=%s" % [id, actor])
 		return []
+	DevLog.debug("Initiative", "little_act id=%s actor=%s" % [id, actor])
 	var render_tags := Tags.derive(state, id)
 	render_tags.append("little_act")
 	Dialogue.note_reaction(state, id, {"text": [line], "tags": render_tags}, "little_act")

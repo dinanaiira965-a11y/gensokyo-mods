@@ -6,6 +6,7 @@ const PckWriter = preload("res://Mods/DialogueVariationGodot/tools/pck_writer.gd
 const MOD_ROOT := "res://Mods/DevParts"
 const MOD_META := MOD_ROOT + "/mod.json"
 const SRC_DEV_PARTS := MOD_ROOT + "/src/dev_parts.gd"
+const SRC_DEV_LOG := MOD_ROOT + "/src/dev_log.gd"
 const CHAR_DIR := MOD_ROOT + "/src/characters"
 const DIALOGUE_RES_PATH := "res://data/dev_parts_dialogue.json"
 
@@ -20,6 +21,7 @@ const VALID_CONTEXTS := ["scene", "nonsex", "gather", "oblivious_mc", "oblivious
 const VALID_STATES := ["default", "lover", "pc_lover_by_rival", "rival_lover_by_pc", "coerced", "drunk", "with_rival"]
 const VALID_PARTS := ["breast", "mouth", "ass", "clit", "vagina", "*"]
 const VALID_TIERS := ["low", "mid", "high", "forced", "*"]
+const VALID_COMPARES := ["ahead", "behind", "even", "*"]
 
 
 static func collect_files() -> Dictionary:
@@ -30,11 +32,15 @@ static func collect_files() -> Dictionary:
 	var dp_bytes := FileAccess.get_file_as_bytes(SRC_DEV_PARTS)
 	if dp_bytes.is_empty():
 		return {"ok": false, "error": "missing " + SRC_DEV_PARTS}
+	var log_bytes := FileAccess.get_file_as_bytes(SRC_DEV_LOG)
+	if log_bytes.is_empty():
+		return {"ok": false, "error": "missing " + SRC_DEV_LOG}
 	var compiled := _compile_csvs()
 	if not bool(compiled.get("ok", false)):
 		return compiled
 	var files := {
 		"res://scripts/dev_parts.gd": dp_bytes,
+		SRC_DEV_LOG: log_bytes,
 		DIALOGUE_RES_PATH: JSON.stringify(compiled["data"], "\t").to_utf8_buffer(),
 	}
 	var patch_paths := [
@@ -47,6 +53,8 @@ static func collect_files() -> Dictionary:
 		"res://scripts/events_rumor.gd",
 		"res://scripts/ui/main.gd",
 		"res://scripts/behavior.gd",
+		"res://scripts/clock.gd",
+		"res://scripts/new_game.gd",
 		"res://scripts/ui/overlays/title.gd",
 		"res://scripts/ui/overlays/setting_tabs.gd",
 	]
@@ -74,6 +82,10 @@ static func collect_files() -> Dictionary:
 				res = _patch_main(src)
 			"res://scripts/behavior.gd":
 				res = _patch_behavior(src)
+			"res://scripts/clock.gd":
+				res = _patch_clock(src)
+			"res://scripts/new_game.gd":
+				res = _patch_new_game(src)
 			"res://scripts/ui/overlays/title.gd":
 				res = _patch_title(src)
 			"res://scripts/ui/overlays/setting_tabs.gd":
@@ -104,10 +116,10 @@ func _init() -> void:
 
 	var patch_from: String = str(opts["patch_from"])
 	if patch_from.is_empty():
-		patch_from = str((meta as Dictionary).get("default_patch_from", "1.07.6"))
+		patch_from = str((meta as Dictionary).get("default_patch_from", "1.07.5"))
 	var patch_to: String = str(opts["patch_to"])
 	if patch_to.is_empty():
-		patch_to = str((meta as Dictionary).get("default_patch_to", "1.07.7"))
+		patch_to = str((meta as Dictionary).get("default_patch_to", "1.07.5.1"))
 
 	var prefix: String = str((meta as Dictionary).get("patch_prefix", "ふしだら幻想郷_patch_"))
 	var out_dir: String = str(opts["out"])
@@ -154,6 +166,9 @@ static func _compile_csvs() -> Dictionary:
 			var st := str(row.get("state", "")).strip_edges()
 			var part := str(row.get("part", "")).strip_edges()
 			var tier := str(row.get("tier", "")).strip_edges()
+			var compare := str(row.get("compare", "")).strip_edges()
+			if compare.is_empty():
+				compare = "*"
 			var ja := str(row.get("text_ja", ""))
 			var en := str(row.get("text_en", ""))
 			var ko := str(row.get("text_ko", ""))
@@ -166,11 +181,13 @@ static func _compile_csvs() -> Dictionary:
 				return {"ok": false, "error": "%s line %d: invalid part '%s'" % [fn, line_no, part]}
 			if not VALID_TIERS.has(tier):
 				return {"ok": false, "error": "%s line %d: invalid tier '%s'" % [fn, line_no, tier]}
+			if not VALID_COMPARES.has(compare):
+				return {"ok": false, "error": "%s line %d: invalid compare '%s'" % [fn, line_no, compare]}
 			if ja.strip_edges().is_empty() or en.strip_edges().is_empty():
 				return {"ok": false, "error": "%s line %d: text_ja and text_en must be non-empty" % [fn, line_no]}
 			if not char_map.has(ctx):
 				char_map[ctx] = {}
-			var k := "%s|%s|%s" % [st, part, tier]
+			var k := "%s|%s|%s|%s" % [st, part, tier, compare]
 			if not (char_map[ctx] as Dictionary).has(k):
 				char_map[ctx][k] = []
 			(char_map[ctx][k] as Array).append({
@@ -228,6 +245,80 @@ static func _patch_behavior(src: String) -> Dictionary:
 	)
 
 
+static func _patch_clock(src: String) -> Dictionary:
+	return _replace_once(
+		src,
+		"\t\tmsgs.append_array(Behavior.npc_turn(state, passive))\n\tstate.pc.erase(\"walked\")",
+		"\t\tmsgs.append_array(Behavior.npc_turn(state, passive))\n\tmsgs.append_array(DevParts.extra_rival_turn(state, passive))\n\tstate.pc.erase(\"walked\")",
+		"clock.extra_rival_turn"
+	)
+
+
+static func _patch_new_game(src: String) -> Dictionary:
+	var r := _replace_once(
+		src,
+		"const DROPPED_RIVAL_KEYS: = [\"favorite_start\", \"master_key\"]",
+		"const DROPPED_RIVAL_KEYS: = [\"favorite_start\", \"master_key\", \"rival_activity\"]",
+		"new_game.dropped_rival_keys"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\t\t\t\"cum_speed\": cs_def, \n\t\t}, ",
+		"\t\t\t\"cum_speed\": cs_def, \n\t\t\t\"extra_turns\": \"0\", \n\t\t}, ",
+		"new_game.defaults extra_turns"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\"rival\": [\"name\", \"power\", \"size\", \"cum_speed\", \"personality\", \"favorite\", \"natural_ntr\", \"night_raid\", \"ply_drink\", \"blackmail\", \"womanizer\", \"lend_demand\", \"ntr_hobby\", \"assault\"]",
+		"\"rival\": [\"name\", \"power\", \"size\", \"cum_speed\", \"personality\", \"favorite\", \"natural_ntr\", \"night_raid\", \"ply_drink\", \"blackmail\", \"womanizer\", \"lend_demand\", \"ntr_hobby\", \"assault\", \"extra_turns\"]",
+		"new_game.in_game_keys"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\tif rv_s.has(\"natural_ntr\"):\n\t\trv[\"natural_ntr\"] = bool(rv_s[\"natural_ntr\"])",
+		"\tif rv_s.has(\"natural_ntr\"):\n\t\trv[\"natural_ntr\"] = bool(rv_s[\"natural_ntr\"])\n\tif rv_s.has(\"extra_turns\"):\n\t\trv[\"extra_turns\"] = clampi(int(rv_s[\"extra_turns\"]), -1, 2)",
+		"new_game.apply_in_game extra_turns"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\tvar d: = {\"pc\": {}, \"rival\": {}, \"space\": {\"judge\": state.judge_mode()}, \"heroines\": {}}",
+		"\tDevParts.ensure_extra_turns(state)\n\tvar d: = {\"pc\": {}, \"rival\": {}, \"space\": {\"judge\": state.judge_mode()}, \"heroines\": {}}",
+		"new_game.settings_from_state extra_turns"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\"personality\": \"性格\", \"favorite\": \"本命\", \"natural_ntr\": \"自然発生NTR\"",
+		"\"personality\": \"性格\", \"favorite\": \"本命\", \"extra_turns\": \"追加行動\", \"natural_ntr\": \"自然発生NTR\"",
+		"new_game.changes label"
+	)
+	if not bool(r["ok"]):
+		return r
+	r = _replace_once(
+		r["text"],
+		"\t\t\t\telif FLAG_KEYS.has(k):\n\t\t\t\t\tbefore = I18n.t(\"オン\") if bool(before) else I18n.t(\"オフ\")\n\t\t\t\t\tafter = I18n.t(\"オン\") if bool(after) else I18n.t(\"オフ\")\n\t\t\t\tout.append(",
+		"\t\t\t\telif FLAG_KEYS.has(k):\n\t\t\t\t\tbefore = I18n.t(\"オン\") if bool(before) else I18n.t(\"オフ\")\n\t\t\t\t\tafter = I18n.t(\"オン\") if bool(after) else I18n.t(\"オフ\")\n\t\t\t\telif k == \"extra_turns\":\n\t\t\t\t\tvar et: = {\"-1\": I18n.t(\"なし\"), \"0\": I18n.t(\"標準\"), \"1\": I18n.t(\"+1回\"), \"2\": I18n.t(\"+2回\")}\n\t\t\t\t\tbefore = et.get(str(before), str(before))\n\t\t\t\t\tafter = et.get(str(after), str(after))\n\t\t\t\tout.append(",
+		"new_game.changes extra_turns"
+	)
+	if not bool(r["ok"]):
+		return r
+	return _replace_once(
+		r["text"],
+		"\tif not bool(rv.get(ASSAULT_KEY, d[\"rival\"][ASSAULT_KEY])):\n\t\tout.append(I18n.t(\"ライバルは無理やり襲わない\"))",
+		"\tif not bool(rv.get(ASSAULT_KEY, d[\"rival\"][ASSAULT_KEY])):\n\t\tout.append(I18n.t(\"ライバルは無理やり襲わない\"))\n\tvar extra_turns: = str(rv.get(\"extra_turns\", d[\"rival\"].get(\"extra_turns\", \"0\")))\n\tif extra_turns != \"0\":\n\t\tout.append(I18n.t(\"ライバルの追加行動：%s\") % (I18n.t(\"なし\") if extra_turns == \"-1\" else \"+\" + extra_turns))",
+		"new_game.summary extra_turns"
+	)
+
+
 static func _patch_title(src: String) -> Dictionary:
 	return _replace_once(
 		src,
@@ -249,8 +340,8 @@ static func _patch_setting_tabs(src: String) -> Dictionary:
 	return _replace_once(
 		str(r1["text"]),
 		"\t\t_ng._lock_last(grid, \"rival.favorite\")",
-		"\t\t_ng._lock_last(grid, \"rival.favorite\")\n\t\t_ng._rows.step_row(grid, \"Rival Activity\" if DevParts._is_en() else \"ライバル行動回数\", a, \"rival_activity\", \"1-3\", {\"0-0\": \"0 (Off)\" if DevParts._is_en() else \"0回（なし）\", \"1-1\": \"1\" if DevParts._is_en() else \"1回\", \"1-3\": \"1-3 (Default)\" if DevParts._is_en() else \"1〜3回（標準）\", \"2-4\": \"2-4 (Active)\" if DevParts._is_en() else \"2〜4回（活発）\", \"3-6\": \"3-6 (Chaotic)\" if DevParts._is_en() else \"3〜6回（激しめ）\"}, func(v): DevParts.set_rival_activity_range(str(v)), \"Rival actions per time slot\" if DevParts._is_en() else \"時間帯ごとのライバル行動回数\")",
-		"setting_tabs.rival_activity"
+		"\t\t_ng._lock_last(grid, \"rival.favorite\")\n\t\t_ng._rows.step_row(grid, \"Extra Rival Turn\" if DevParts._is_en() else \"ライバルの追加行動\", a, \"extra_turns\", \"0\", {\"-1\": \"Off\" if DevParts._is_en() else \"なし\", \"0\": \"Base\" if DevParts._is_en() else \"標準\", \"1\": \"+1 turn\" if DevParts._is_en() else \"+1回\", \"2\": \"+2 turns\" if DevParts._is_en() else \"+2回\"}, Callable(), \"Rival-only turns after normal NPC turns (+1 at tick 3, +2 adds tick 5). Raises the rival's per-slot action budget by the same amount.\" if DevParts._is_en() else \"通常NPCターンの後にライバルだけが動く追加ターン（+1で3、+2で3と5）。行動上限も同じ数だけ増える。\")",
+		"setting_tabs.extra_rival_turn"
 	)
 
 
@@ -284,7 +375,7 @@ static func _patch_state(src: String) -> Dictionary:
 	r = _replace_once(
 		r["text"],
 		"\tfor side in SIDES:\n\t\tvar s: Dictionary = h[side]",
-		"\tfor side in SIDES:\n\t\tvar s: Dictionary = h[side]\n\t\tDevParts.ensure(s)",
+		"\tDevParts.ensure_heroine(h)\n\tfor side in SIDES:\n\t\tvar s: Dictionary = h[side]\n\t\tDevParts.ensure(s)",
 		"state._migrate_heroine loop"
 	)
 	if not bool(r["ok"]):
@@ -292,10 +383,17 @@ static func _patch_state(src: String) -> Dictionary:
 	r = _replace_once(
 		r["text"],
 		"func dev(id: String, side: String) -> int:\n\n\tassert (SIDES.has(side), \"開発度は pc / rival のどちらかで読む: \" + side)\n\treturn int(heroines[id][side].get(\"dev\", 0))",
-		"func dev(id: String, side: String) -> int:\n\n\tassert (SIDES.has(side), \"開発度は pc / rival のどちらかで読む: \" + side)\n\treturn int(heroines[id][side].get(\"dev\", 0))\n\n\nfunc dev_part(id: String, side: String, part: String) -> int:\n\treturn DevParts.value(heroines[id][side], part)",
+		"func dev(id: String, side: String) -> int:\n\n\tassert (SIDES.has(side), \"開発度は pc / rival のどちらかで読む: \" + side)\n\treturn maxi(int(heroines[id][side].get(\"dev\", 0)), DevParts.overall(heroines[id]))\n\n\nfunc dev_part(id: String, side: String, part: String) -> int:\n\treturn DevParts.effective_part(heroines[id], part)",
 		"state.dev getter"
 	)
-	return r
+	if not bool(r["ok"]):
+		return r
+	return _replace_once(
+		r["text"],
+		"\t\t\"steps\": 0, \n\t\t\"gave_up\": false, ",
+		"\t\t\"steps\": 0, \n\t\t\"extra_turns\": clampi(int(rv_s.get(\"extra_turns\", 0)), -1, 2), \n\t\t\"gave_up\": false, ",
+		"state.new_game rival extra_turns"
+	)
 
 
 static func _patch_scene_sex(src: String) -> Dictionary:
@@ -310,7 +408,7 @@ static func _patch_scene_sex(src: String) -> Dictionary:
 	r = _replace_once(
 		r["text"],
 		"\t\tif counted.has(act):\n\t\t\tside[\"acts\"][act] = int(side[\"acts\"].get(act, 0)) + 1",
-		"\t\tif counted.has(act):\n\t\t\tside[\"acts\"][act] = int(side[\"acts\"].get(act, 0)) + 1\n\t\t\tDevParts.apply_act(side, act, state.rng)",
+		"\t\tif counted.has(act):\n\t\t\tside[\"acts\"][act] = int(side[\"acts\"].get(act, 0)) + 1\n\t\t\tDevParts.apply_act(state.heroines[id], str(sc[\"actor\"]), act, state.rng)",
 		"scene_sex._count_acts"
 	)
 	return r
@@ -354,14 +452,14 @@ static func _patch_heroine_page(src: String) -> Dictionary:
 	var r := _replace_once(
 		src,
 		"\trows = _kit.rows(_kit.fixed_card(right, \"開発度\", _so.H_DEV))",
-		"\trows = _kit.rows(_kit.fixed_card(right, \"開発度\", _so.H_DEV + 135))",
+		"\trows = _kit.rows(_kit.fixed_card(right, \"開発度\", _so.H_DEV + 200))",
 		"heroine_page.H_DEV"
 	)
 	if not bool(r["ok"]):
 		return r
-	var anchor := "\t\tif dsd != side:\n\t\t\tdr.modulate = Color(1, 1, 1, 0.4)"
-	var inject := anchor + "\n\tprint(\"[DevParts] heroine_page rows=\", DevParts.PARTS.size(), \" side=\", side)\n\tfor part in DevParts.PARTS:\n\t\tvar pv: int = s.dev_part(id, side, part)\n\t\t_kit.kv(rows, \"  \" + DevParts.label_for(part), _stat_c(\"pleasure\", pv, s.status_level(\"pleasure\", pv)), CardKit.side_color(side))"
-	return _replace_once(r["text"], anchor, inject, "heroine_page.dev_parts rows")
+	var target := "\tfor dsd in State.SIDES:\n\t\tvar v: = s.dev(id, dsd)\n\t\t_kit.lock_kv(rows, _lock(s, id, dsd + \".dev\"), s.name_of(dsd), _stat_c(\"pleasure\", v, s.status_level(\"pleasure\", v)), CardKit.side_color(dsd))\n\t\tvar dr: Control = rows.get_child(rows.get_child_count() - 1)\n\t\tdr.set_meta(\"dev_side\", dsd)\n\t\tif dsd != side:\n\t\t\tdr.modulate = Color(1, 1, 1, 0.4)"
+	var repl := target + "\n\tfor part in DevParts.PARTS:\n\t\tvar pv: int = s.dev_part(id, \"pc\", part)\n\t\tvar pc_ct: int = DevParts.count_of(s.heroines[id], part, \"pc\")\n\t\tvar rv_ct: int = DevParts.count_of(s.heroines[id], part, \"rival\")\n\t\t_kit.kv(rows, \"  %s (PC:%d / R:%d)\" % [DevParts.label_for(part), pc_ct, rv_ct], _stat_c(\"pleasure\", pv, s.status_level(\"pleasure\", pv)), CardKit.side_color(\"pc\"))"
+	return _replace_once(r["text"], target, repl, "heroine_page.dev_parts rows")
 
 
 static func _patch_commands(src: String) -> Dictionary:
@@ -389,7 +487,15 @@ static func _patch_commands(src: String) -> Dictionary:
 static func _patch_rival(src: String) -> Dictionary:
 	var anchor := "\t\t\tif visible:\n\t\t\t\tmsgs.append(Dialogue.line(state, id, \"rival_\" + step, {\"target\": \"rival\"}))"
 	var inject := anchor + "\n\t\t\tmsgs.append_array(DevParts.nonsex_rival(state, id, step, visible))"
-	return _replace_once(src, anchor, inject, "rival.do_step nonsex_rival")
+	var r := _replace_once(src, anchor, inject, "rival.do_step nonsex_rival")
+	if not bool(r["ok"]):
+		return r
+	return _replace_once(
+		r["text"],
+		"\treturn int(c[\"actions_per_slot\"]) + int(floor(int(state.rival[\"initiative\"]) * float(c[\"actions_per_initiative\"])))",
+		"\tvar base: = int(c[\"actions_per_slot\"]) + int(floor(int(state.rival[\"initiative\"]) * float(c[\"actions_per_initiative\"])))\n\treturn DevParts.rival_budget(state, base)",
+		"rival.actions_per_slot budget"
+	)
 
 
 static func _patch_events_rumor(src: String) -> Dictionary:

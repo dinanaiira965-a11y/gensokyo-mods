@@ -25,7 +25,19 @@
     "once",
     "top",
     "mods",
-    "night_invite"
+    "night_invite",
+    "layer"
+  ],
+  "optional_columns": [
+    "layer"
+  ],
+  "layer_values": [
+    "auto",
+    "speech",
+    "reaction",
+    "initiative",
+    "thought",
+    "event"
   ],
   "text_columns": [
     "text_ja",

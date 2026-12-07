@@ -4,6 +4,22 @@ Standalone **Godot-only** static dialogue variation mod for `ふしだら幻想�
 
 All validation, CSV parsing, JSON merging, PCK packing (using Godot's built-in `PCKPacker`), and tests run strictly inside Godot (`--headless --script ...`) with zero Python or external runtime dependencies.
 
+## Dialogue Layers
+
+The mod organizes each character CSV by the layer of dialogue it varies:
+
+| `layer` | Meaning | Examples |
+|---|---|---|
+| `speech` | Heroine speaks normally | `talk`, `g_talk`, `gather_chat`, `praise` |
+| `reaction` | Heroine reacts to an event or action | `kiss`, `act_breast`, `orgasm`, `sex_rating` |
+| `initiative` | Heroine starts the action | `she_talks`, `she_kisses`, `she_invites` |
+| `thought` | Internal monologue | `thoughts`, `thoughts_body` |
+| `event` | Scene/system/narration line | `scene_start`, `wake_ok`, `confess_failed` |
+
+`layer` is optional authoring metadata. It defaults to `auto`, does not affect runtime dialogue selection, and is not part of the grouping fingerprint. The build records per-character layer counts in `dialogue_variation/manifest.json`.
+
+“Heroine acts” is not a separate dialogue type: the behavior layer decides what the heroine does, then requests a dialogue key such as `she_touches` or `she_kisses`.
+
 ## Build Commands
 
 Run with Godot 4.7.2 (`Godot_v4.7.2-stable_linux.x86_64`):

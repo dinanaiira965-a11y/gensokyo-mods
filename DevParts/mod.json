@@ -3,7 +3,7 @@
 	"name": "Per-Part Development (DevParts)",
 	"version": "1.0.0",
 	"patch_prefix": "ふしだら幻想郷_patch_",
-	"default_patch_from": "1.07.6",
-	"default_patch_to": "1.07.7",
+	"default_patch_from": "1.07.5",
+	"default_patch_to": "1.07.5.1",
 	"description": "Adds 5 per-body-part development stats (breast, mouth, ass, clit, vagina) with randomized 1..5 growth, unlock gates, UI display, and in-scene + non-sex reactions."
 }

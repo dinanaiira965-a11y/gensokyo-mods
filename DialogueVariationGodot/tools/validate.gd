@@ -7,6 +7,23 @@ const PckWriter = preload("res://Mods/DialogueVariationGodot/tools/pck_writer.gd
 
 const RELEASE_LOCALES: Array[String] = ["en", "ko", "zh_CN"]
 const PLACEHOLDER_PATTERN := "%[-+ 0#]*[0-9]*(\\.[0-9]+)?[dsfx%]|\\{[a-z_]+\\}"
+const LAYER_VALUES: Array[String] = ["auto", "speech", "reaction", "initiative", "thought", "event"]
+
+
+static func layer_for_key(key: String) -> String:
+	if key.begins_with("thought"):
+		return "thought"
+	if key.begins_with("she_"):
+		return "initiative"
+	if key.begins_with("act_") or key.begins_with("orgasm") or key.begins_with("sex_") or key.begins_with("condom_") or key.begins_with("cum_") or key.begins_with("creampie") or key.begins_with("size_react"):
+		return "reaction"
+	if key in ["kiss", "touch", "thrust", "refused", "push_down", "sleep_sex", "scene_start", "pregnancy_reveal_pc", "pregnancy_accept", "body_lean", "plied_drink", "badmouth_backlash", "faint_wake", "orgasm_faint", "came_to_see"]:
+		return "reaction"
+	if key in ["talk", "talk_all", "g_talk", "gather_chat", "praise", "help", "listen", "night_knock", "night_welcome", "invite_ok", "invite_refused", "visit_refused", "lover_good_morning", "morning_stayed", "wake_ok"]:
+		return "speech"
+	if key.begins_with("remark_") or key.begins_with("friend_") or key.begins_with("confess") or key.begins_with("advance") or key.begins_with("farewell") or key.begins_with("harem_") or key.begins_with("showdown_") or key.begins_with("escort") or key.begins_with("call_to_rival") or key.begins_with("send_to_rival") or key.begins_with("jealous") or key.begins_with("drama") or key.begins_with("pregnancy") or key.begins_with("hypno") or key.begins_with("rival_") or key.begins_with("badmouth") or key.begins_with("boost_rival"):
+		return "speech"
+	return "event"
 
 
 static func _err(msg: String) -> Dictionary:
@@ -243,6 +260,10 @@ static func validate_character_rows(
 		var key := str(row["key"])
 		if not char_keys.has(key):
 			return _err("%s: unknown dialogue key '%s' (must exist in base character or common lines)." % [where, key])
+
+		var layer := str(row.get("layer", "auto"))
+		if not LAYER_VALUES.has(layer):
+			return _err("%s: unknown layer '%s'." % [where, layer])
 
 		var expanded_tags: Array = row["expanded_tags"]
 		for tag in expanded_tags:

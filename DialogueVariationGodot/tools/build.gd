@@ -178,7 +178,8 @@ static func _build_manifest(
 	characters: Array[String],
 	csv_map: Dictionary,
 	mod_root: String,
-	patch_filename: String = ""
+	patch_filename: String = "",
+	layer_counts: Dictionary = {}
 ) -> Dictionary:
 	var sorted_chars := characters.duplicate()
 	sorted_chars.sort()
@@ -202,6 +203,7 @@ static func _build_manifest(
 		"locales": mod_meta["locales"],
 		"source_csv_paths": csv_paths,
 		"source_csv_sha256": csv_hashes,
+		"layer_counts": layer_counts,
 	}
 	if not patch_filename.is_empty():
 		manifest["patch_chain_filename"] = patch_filename
@@ -237,9 +239,17 @@ static func run_build(opts: Dictionary) -> Dictionary:
 
 	var merged_outputs := {}
 	var csv_map := {}
+	var layer_counts := {}
 	for cid in char_ids:
 		var entry: Dictionary = parsed_by_char[cid]
 		csv_map[cid] = entry["path"]
+		var counts := {}
+		for row in entry["rows"]:
+			var layer := str(row.get("layer", "auto"))
+			if layer == "auto":
+				layer = Validator.layer_for_key(str(row["key"]))
+			counts[layer] = int(counts.get(layer, 0)) + 1
+		layer_counts[cid] = counts
 		var base_char: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(base_dir.path_join("data/characters/%s.json" % cid)))
 		var base_i18n := {}
 		for loc in Validator.RELEASE_LOCALES:
@@ -296,7 +306,7 @@ static func run_build(opts: Dictionary) -> Dictionary:
 		for k in char_files.keys():
 			combined_files[k] = char_files[k]
 
-		var canon_manifest := _build_manifest(mod_meta, str(ctx["fingerprint"]), resolved_base, "canonical_heroine", [cid], csv_map, mod_root)
+		var canon_manifest := _build_manifest(mod_meta, str(ctx["fingerprint"]), resolved_base, "canonical_heroine", [cid], csv_map, mod_root, "", {cid: layer_counts[cid]})
 		var canon_files := char_files.duplicate()
 		canon_files["res://dialogue_variation/manifest.json"] = deterministic_json_bytes(canon_manifest)
 
@@ -313,7 +323,7 @@ static func run_build(opts: Dictionary) -> Dictionary:
 		(result["canonical_pcks"] as Array).append(canon_path)
 
 	if not no_patch_chain:
-		var bundle_manifest := _build_manifest(mod_meta, str(ctx["fingerprint"]), resolved_base, "patch_chain", char_ids, csv_map, mod_root, bundle_name)
+		var bundle_manifest := _build_manifest(mod_meta, str(ctx["fingerprint"]), resolved_base, "patch_chain", char_ids, csv_map, mod_root, bundle_name, layer_counts)
 		var bundle_files := combined_files.duplicate()
 		bundle_files["res://dialogue_variation/manifest.json"] = deterministic_json_bytes(bundle_manifest)
 

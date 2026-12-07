@@ -167,7 +167,7 @@ func _parse_args(args: PackedStringArray) -> Dictionary:
 	var out := {
 		"validate_only": false,
 		"patch_from": "1.07.5",
-		"patch_to": "1.07.6",
+		"patch_to": "1.07.5.1",
 		"out": "dist",
 	}
 	var i := 0

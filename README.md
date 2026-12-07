@@ -11,13 +11,13 @@ A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1
 - Preserves all base-game dialogue and merges cleanly via deterministic JSON overrides.
 
 ### 2. `DevParts` (Per-Attribute Progression)
-- Tracks **5 additional character progression stats (`0..100`)** per heroine per partner side (`pc` and `rival`).
+- Tracks **5 additional character progression stats (`0..100`)** per heroine, shared across the PC and rival, with separate **PC/rival interaction counters** per part that raise tier gates and drive comparison reactions.
 - **Randomized Growth:** Counted interactions add `1..5` points randomly to mapped stats.
 - **Additive Unlock Gates & UI:** Uses `max(overall_stat, part_stat)` for progression gates without breaking old saves, and displays all 5 stat rows on the Heroine Status page.
 - **3 Dedicated Room Actions:** Adds 3 custom interaction buttons in the **Intimate** tab in open rooms (leaving default commands untouched).
 - **State- & Tier-Aware CSV Reactions:** Editable per-heroine CSVs (`DevParts/src/characters/*.csv`) supporting relationship/situational states (`default`, `lover`, `pc_lover_by_rival`, `rival_lover_by_pc`, `coerced`, `drunk`, `with_rival`) and bystander reactions.
 - **16 New Character-Initiated Interactions:** Extends `Behavior` with 16 additional character-initiated moments, integrated with `Tags.derive()` and `Dialogue.note_reaction()` for runtime dialogue/LLM mod compatibility.
-- **Rival Activity (Start Settings → Rival Tab):** Configure Rival actions per time slot (`0 (Off)`, `1`, `1-3 (Default)`, `2-4 (Active)`, `3-6 (Chaotic)`) in the New Game **Rival** tab.
+- **Extra Rival Turn (Start Settings → Rival Tab):** Adds rival-only turns after the normal NPC turns (`Off`, `Base`, `+1 turn`, `+2 turns`). The same amount is added to the rival's per-slot action budget, so the extra turns can actually be used. `+1` acts on the 3rd action point; `+2` also acts on the 5th. Existing saves migrate their old rival-activity range automatically.
 - **UI Quality-of-Life:** Adds an **Exit** button on the Title screen and **drag-to-scroll** (left-click drag & touchscreen) on Start Settings tabs.
 
 ### 3. `ForeplayCgFix`
@@ -31,8 +31,12 @@ A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1
 
 ## Installation (Players)
 
+> [!IMPORTANT]
+> - **Required Base Patch:** Your game **must** be on **patch version `1.07.5`** (with `ふしだら幻想郷_patch_1.05-1.07.5.pck` in the game folder).
+> - **Filename Convention:** Keep the exact filename `ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck` (do **not** rename it). `PatchLoader` relies on the `<title>_patch_<from>-<to>.pck` naming convention to chain `1.07.5 → 1.07.5.1`.
+
 1. Keep your official `ふしだら幻想郷_patch_1.05-1.07.5.pck` in the game executable folder.
-2. Copy `Mods/Bundle/dist/ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck` into the same folder.
+2. Download `ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck` from the [Releases](https://github.com/dinanaiira965-a11y/gensokyo-mods/releases) page (or build it into `Mods/Bundle/dist/`) and place it in the same folder.
 3. Launch the game normally (`PatchLoader` chains `1.07.5 → 1.07.5.1` automatically).
 
 ---
@@ -59,6 +63,37 @@ Godot_v4.7.2-stable_linux.x86_64 --headless --quit --path . --script Mods/Bundle
 ```
 
 *(If building on Windows, update `GDRE_BIN` in `Mods/Bundle/tools/build.gd` to point to `gdre_tools.exe`.)*
+
+---
+
+## Runtime Logging (DevParts)
+
+DevParts writes diagnostics to a rotating log file:
+
+```text
+user://logs/devparts.log
+```
+
+Default level is `INFO`. Enable more detail without rebuilding by passing Godot user args or setting environment variables:
+
+```bash
+# Command line
+--mod-log-level=debug          # error | warn | info | debug | trace
+--mod-log-file=user://logs/devparts.log
+--mod-log-console=0            # set 0 to only write the file
+
+# Environment
+GENSO_MOD_LOG_LEVEL=debug
+GENSO_MOD_LOG_FILE=user://logs/devparts.log
+```
+
+Log lines look like:
+
+```text
+[2026-12-07T10:55:12] [DEBUG] [Rival] tick=3 steps=2/3 extra=1
+```
+
+The log covers save migration, body-part interaction counts, PC/rival comparison results, dialogue key selection and fallbacks, rival action budget scheduling, extra rival turns, and CG preview errors. The logger is self-contained in `Mods/DevParts/src/dev_log.gd` and adds no network, LLM, or external dependencies.
 
 ---
 

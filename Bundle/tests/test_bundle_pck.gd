@@ -6,7 +6,10 @@ func _init() -> void:
 	print("load_resource_pack=", ok)
 	for p in [
 		"res://scripts/dev_parts.gd",
+		"res://Mods/DevParts/src/dev_log.gd",
 		"res://scripts/state.gd",
+		"res://scripts/clock.gd",
+		"res://scripts/new_game.gd",
 		"res://scripts/scene_sex.gd",
 		"res://scripts/scene_sex_options.gd",
 		"res://scripts/ui/overlays/heroine_page.gd",

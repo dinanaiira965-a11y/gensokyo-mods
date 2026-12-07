@@ -87,6 +87,13 @@ static func run_tests() -> Dictionary:
 		var r2: Dictionary = p2["rows"][0]
 		_check(r2["once"] and not r2["top"] and not r2["mods"] and r2["night_invite"], "explicit booleans mismatch", errs)
 
+	# 2b. Optional layer column
+	_write_file(csv_path, (HEADER + ",layer\ntalk,default,,,a,b,c,d,neutral,note,false,false,true,false,speech\n").to_utf8_buffer())
+	var p_layer := CsvSource.parse_character_csv(csv_path, states)
+	_check(p_layer["ok"] and str(p_layer["rows"][0]["layer"]) == "speech", "optional layer column should parse", errs)
+	_write_file(csv_path, (HEADER + ",layer\ntalk,default,,,a,b,c,d,neutral,note,false,false,true,false,bogus\n").to_utf8_buffer())
+	_check(not CsvSource.parse_character_csv(csv_path, states)["ok"], "invalid layer must fail", errs)
+
 	# 3. Unknown / missing columns, embedded newline, extra cells, invalid boolean, unknown state
 	_write_file(csv_path, (HEADER + ",weight\ntalk,default,,,a,b,c,d,,,,,\n").to_utf8_buffer())
 	_check(not CsvSource.parse_character_csv(csv_path, states)["ok"], "unknown column must fail", errs)

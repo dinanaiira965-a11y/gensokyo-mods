@@ -18,6 +18,10 @@ const REQUIRED_COLUMNS: Array[String] = [
 	"night_invite",
 ]
 
+const OPTIONAL_COLUMNS: Array[String] = ["layer"]
+const LAYER_VALUES: Array[String] = ["auto", "speech", "reaction", "initiative", "thought", "event"]
+const LAYER_DEFAULT := "auto"
+
 const BOOLEAN_DEFAULTS := {
 	"once": false,
 	"top": false,
@@ -263,7 +267,7 @@ static func parse_character_csv(csv_path: String, states: Dictionary, allow_miss
 		if not header_map.has(req):
 			return _err("%s line %d: missing required column '%s'." % [file_name, hdr_line, req])
 	for col in header:
-		if not REQUIRED_COLUMNS.has(col):
+		if not REQUIRED_COLUMNS.has(col) and not OPTIONAL_COLUMNS.has(col):
 			return _err("%s line %d: unknown column '%s'." % [file_name, hdr_line, col])
 
 	var rows: Array[Dictionary] = []
@@ -330,6 +334,14 @@ static func parse_character_csv(csv_path: String, states: Dictionary, allow_miss
 		if not ni_res["ok"]:
 			return ni_res
 
+		var layer := LAYER_DEFAULT
+		if header_map.has("layer"):
+			layer = cells[header_map["layer"]].strip_edges()
+			if layer.is_empty():
+				layer = LAYER_DEFAULT
+		if not LAYER_VALUES.has(layer):
+			return _err("%s line %d column 'layer': expected one of %s, got '%s'" % [file_name, line_no, str(LAYER_VALUES), layer])
+
 		rows.append({
 			"line_number": line_no,
 			"key": key,
@@ -347,6 +359,7 @@ static func parse_character_csv(csv_path: String, states: Dictionary, allow_miss
 			"top": top_res["value"],
 			"mods": mods_res["value"],
 			"night_invite": ni_res["value"],
+			"layer": layer,
 		})
 
 	return {

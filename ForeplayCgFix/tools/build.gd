@@ -61,7 +61,7 @@ func _init() -> void:
 		patch_from = str((meta as Dictionary).get("default_patch_from", "1.07.5"))
 	var patch_to: String = str(opts["patch_to"])
 	if patch_to.is_empty():
-		patch_to = str((meta as Dictionary).get("default_patch_to", "1.07.6"))
+		patch_to = str((meta as Dictionary).get("default_patch_to", "1.07.5.1"))
 
 	var prefix: String = str((meta as Dictionary).get("patch_prefix", "ふしだら幻想郷_patch_"))
 	var out_dir: String = str(opts["out"])

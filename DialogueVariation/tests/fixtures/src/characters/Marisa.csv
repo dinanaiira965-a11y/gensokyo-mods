@@ -1,6 +1,0 @@
-key,state,tags,unless,text_ja,text_en,text_ko,text_zh_CN,face,note,once,top,mods,night_invite
-talk,lover,,,"{name}「ふふ、{pc}と一緒だな」","{name}「Hehe, with {pc}.」","{name}「후후, {pc}랑 같이네.」","{name}「嘿嘿，和{pc}一起呢。」",,"lover talk",false,false,true,false
-talk,lover,,,"{name}「なあ、もう一回話そうぜ」","{name}「Hey, let's talk again.」","{name}「저기, 다시 이야기하자.」","{name}「喂，再聊聊吧。」",,"lover talk",false,false,true,false
-thrust,lover_high,,,"{name}「あっ、{pc}っ♡」","{name}「Ah, {pc}!♡」","{name}「앗, {pc}!♡」","{name}「啊，{pc}！♡」",,"note 1",false,false,true,false
-thrust,lover_high,,,"{name}「もっと、だぜ……♡」","{name}「More...!♡」","{name}「더 해줘……♡」","{name}「再多一点……♡」",,"note 2",false,false,true,false
-common_only_key,default,,,"{name}「なるほどな」","{name}「I see.」","{name}「그렇구나.」","{name}「原来如此。」",smile,"common fallback",false,false,true,false
