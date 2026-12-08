@@ -35,14 +35,14 @@ A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1
 ## Installation (Players)
 
 > [!IMPORTANT]
-> - **Required Base Patch:** Your game **must** be on **patch version `1.07.5`** (with `ふしだら幻想郷_patch_1.05-1.07.5.pck` in the game folder).
-> - **Filename Convention:** Keep the exact filename `ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck` (do **not** rename it). `PatchLoader` relies on the `<title>_patch_<from>-<to>.pck` naming convention to chain `1.07.5 → 1.07.5.1`.
+> - **Required Base Patch:** Your game **must** be on **v1.07** (either standalone `v1.07`, or `v1.05` + `1.05-1.06.pck` + `1.06-1.07.pck`).
+> - **Filename Convention:** Keep the exact filename `ふしだら幻想郷_patch_1.07-1.07.1.pck` (do **not** rename it). `PatchLoader` relies on the `<title>_patch_<from>-<to>.pck` naming convention to chain `1.07 → 1.07.1`.
 
-1. Keep your official `ふしだら幻想郷_patch_1.05-1.07.5.pck` in the game executable folder.
+1. Keep your official `v1.07` game/patches in the game executable folder.
 2. Download from the [Releases](https://github.com/dinanaiira965-a11y/gensokyo-mods/releases) page and place in the same folder:
-   - `ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck` — **Main offline bundle** (`DialogueVariationGodot` + `DevParts` + `ForeplayCgFix`)
-   - `ふしだら幻想郷_patch_1.07.5.1-1.07.5.2.pck` — **Optional `LlmDialogue` add-on** (*experimental / untested*; read [LlmDialogue/README.md](LlmDialogue/README.md) first)
-3. Launch the game normally (`PatchLoader` chains `1.07.5 → 1.07.5.1 → 1.07.5.2` automatically).
+   - `ふしだら幻想郷_patch_1.07-1.07.1.pck` — **Main offline bundle** (`DialogueVariationGodot` + `DevParts` + `ForeplayCgFix`)
+   - `ふしだら幻想郷_patch_1.07.1-1.07.2.pck` — **Optional `LlmDialogue` add-on** (*experimental / untested*; read [LlmDialogue/README.md](LlmDialogue/README.md) first)
+3. Launch the game normally (`PatchLoader` chains `1.07 → 1.07.1 → 1.07.2` automatically).
 
 ---
 
@@ -54,20 +54,22 @@ A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1
 
 ### Build & Test Commands
 
+Copy `Mods/.env.example` to `Mods/.env` and set `GODOT_BIN` and `GDRE_BIN` for your OS (or rely on `../tools/` auto-discovery / `PATH`).
+
 Run from the `recovered-project` root:
 
 ```bash
 # 1. Run DevParts unit tests
-Godot_v4.7.2-stable_linux.x86_64 --headless --quit --path . --script Mods/DevParts/tests/test_dev_parts.gd
+<GODOT_BIN> --headless --quit --path . --script Mods/DevParts/tests/test_dev_parts.gd
 
 # 2. Validate DialogueVariationGodot CSVs
-Godot_v4.7.2-stable_linux.x86_64 --headless --quit --path . --script Mods/DialogueVariationGodot/tools/build.gd -- --base . --src src --out dist --patch-base 1.07.5 --validate-only
+<GODOT_BIN> --headless --quit --path . --script Mods/DialogueVariationGodot/tools/build.gd -- --base . --src src --out dist --patch-base 1.07 --validate-only
 
 # 3. Build the unified single .pck (compiles .gdc via gdre_tools)
-Godot_v4.7.2-stable_linux.x86_64 --headless --quit --path . --script Mods/Bundle/tools/build.gd -- --patch-from 1.07.5 --patch-to 1.07.5.1 --out dist
+<GODOT_BIN> --headless --quit --path . --script Mods/Bundle/tools/build.gd -- --patch-from 1.07 --patch-to 1.07.1 --out dist
 ```
 
-*(If building on Windows, update `GDRE_BIN` in `Mods/Bundle/tools/build.gd` to point to `gdre_tools.exe`.)*
+*(The build scripts resolve `gdre_tools` automatically via `GDRE_BIN` env var → `Mods/.env` → `.env` → `../tools/` → `PATH` on both Linux and Windows.)*
 
 ---
 

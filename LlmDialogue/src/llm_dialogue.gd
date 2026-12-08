@@ -5,7 +5,7 @@ const CONFIG_PATH := "user://llm_config.json"
 const GEN_DV_DIR := "user://llm_generated/DialogueVariationGodot/"
 const GEN_DP_DIR := "user://llm_generated/DevParts/"
 
-const DEFAULT_SYSTEM_PROMPT := "You write in-character 1-2 line dialogue/reactions for a Touhou-inspired game.\nReturn ONLY valid JSON: {\"line\": \"...\", \"face\": \"neutral|happy|blush|angry|sad\"}.\nUse {name} for the heroine, {pc} for the player, {rival_call} for the rival. No markdown."
+const DEFAULT_SYSTEM_PROMPT := "You write in-character 1-2 line dialogue/reactions for a Touhou-inspired game.\nMatch the heroine's Voice, Language, State, Active Tags, and Scene Context.\nVary between 1-line reactions and 2-line action+dialogue beats; never repeat Recent Scene Log.\nReturn ONLY valid JSON: {\"line\": \"...\", \"face\": \"neutral|happy|blush|angry|sad\"}.\nUse {name} for the heroine, {pc} for the player, {rival_call} for the rival. No markdown."
 
 const HIGH_SIGNAL_TAGS := [
 	"creampied", "cum_many", "cum_mouth", "cum_body", "cum_breast",
@@ -60,13 +60,33 @@ static func filter_high_signal_tags(tags: Array) -> Array[String]:
 	return out
 
 
-static func build_payload(cfg: Dictionary, heroine: String, key: String, state_name: String, tags: Array, recent_lines: Array = []) -> Dictionary:
+const HEROINE_VOICE := {
+	"marisa": "Casual, energetic, playful, a bit cocky or teasing when comfortable.",
+	"reimu": "Laid-back, blunt, slightly deadpan, secretly caring beneath a relaxed tone.",
+	"sakuya": "Polite, composed, formal, subtle and precise even when flustered.",
+	"sanae": "Cheerful, earnest, polite, easily flustered by sudden intimacy."
+}
+
+
+static func build_payload(cfg: Dictionary, heroine: String, key: String, state_name: String, tags: Array, recent_lines: Array = [], context: Dictionary = {}) -> Dictionary:
 	var sys_prompt := str(cfg.get("system_prompt", DEFAULT_SYSTEM_PROMPT))
 	if sys_prompt.strip_edges().is_empty():
 		sys_prompt = DEFAULT_SYSTEM_PROMPT
 	var tag_str := ", ".join(filter_high_signal_tags(tags))
 	var recent_str := "\n".join(recent_lines.slice(maxi(0, recent_lines.size() - 5), recent_lines.size()))
-	var user_msg := "Heroine: %s\nKey: %s\nState: %s\nActive Tags: %s\nRecent Scene Log:\n%s\nGenerate 1 fresh in-character line." % [heroine, key, state_name, tag_str, recent_str]
+	var voice := str(HEROINE_VOICE.get(heroine.to_lower(), "Stay strictly in character."))
+	var lang := TranslationServer.get_locale()
+	var ctx_parts := []
+	if context.has("location"):
+		ctx_parts.append("Location: %s" % str(context["location"]))
+	if context.has("slot"):
+		ctx_parts.append("Time: %s" % str(context["slot"]))
+	if context.has("others_present"):
+		ctx_parts.append("Others Present: %s" % str(context["others_present"]))
+	if context.has("affection"):
+		ctx_parts.append("Affection: %s, Mood: %s, Arousal: %s" % [str(context.get("affection", "")), str(context.get("mood", "")), str(context.get("arousal", ""))])
+	var ctx_str := ("\n" + "\n".join(ctx_parts)) if not ctx_parts.is_empty() else ""
+	var user_msg := "Heroine: %s\nVoice: %s\nLanguage: %s\nKey: %s\nState: %s\nActive Tags: %s%s\nRecent Scene Log:\n%s\nRules: Do not repeat openings or phrases from Recent Scene Log. Vary between 1-line reactions and 2-line action+dialogue beats. Preserve {name}, {pc}, {rival_call} placeholders. Reply ONLY with JSON: {\"line\": \"...\", \"face\": \"neutral|happy|blush|angry|sad\"}." % [heroine, voice, lang, key, state_name, tag_str, ctx_str, recent_str]
 	return {
 		"model": str(cfg.get("model", "qwen2.5:7b")),
 		"temperature": float(cfg.get("temperature", 0.8)),

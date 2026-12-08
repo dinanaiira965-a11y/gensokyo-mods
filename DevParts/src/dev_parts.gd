@@ -614,13 +614,20 @@ static func extra_commands(state: State, target: String) -> Array:
 
 
 static func _accepts_part_interaction(state: State, id: String, h: Dictionary, part: String) -> bool:
+	if int(h["self"].get("refusal_cooldown", 0)) > 0:
+		return false
 	var pc_rel := str(h["pc"].get("relation", "stranger"))
 	var tags := Tags.derive(state, id)
 	if pc_rel == "lover" or tags.has("hypno") or int(h["self"].get("drunk", 0)) > 0 or effective_part(h, part) >= 40:
 		return true
 	var aff := int(h["pc"].get("affection", 0))
-	var mood := int(h["self"].get("mood", 0))
-	var chance := clampf(0.35 + float(aff) * 0.008 + float(mood) * 0.006, 0.15, 0.95)
+	var mood := int(h["pc"].get("mood", 50))
+	var arousal := int(h["self"].get("arousal", 0))
+	var part_val := effective_part(h, part)
+	var rel_bonus := 0.20 if (pc_rel == "close" or pc_rel == "crush") else (0.10 if pc_rel == "friend" else 0.0)
+	var room := str(state.pc.get("room", ""))
+	var privacy_mod := 0.10 if room in ["bedroom", "bath", "marisa_room", "reimu_room", "sakuya_room", "sanae_room"] else (-0.10 if room in ["engawa", "living_room", "yard", "hallway"] else 0.0)
+	var chance := clampf(0.05 + float(aff) * 0.006 + float(mood - 50) * 0.003 + float(arousal) * 0.003 + float(part_val) * 0.005 + rel_bonus + privacy_mod, 0.05, 0.90)
 	return state.rng.randf() < chance
 
 
@@ -637,24 +644,32 @@ static func execute_nonsex_command(state: State, target: String, cmd_id: String)
 	var states := resolve_states(state, target, "pc")
 	var msgs := []
 	if not _accepts_part_interaction(state, target, h, part):
-		h["self"]["mood"] = clampi(int(h["self"].get("mood", 0)) - state.rng.randi_range(4, 8), -50, 50)
-		var ref_line := "%s pulled back, looking uncomfortable with %s's sudden touch." % [state.short_name(target), state.name_of("pc")] if _is_en() else "%sは%sの手をそっと払いのけ、気まずそうに距離を取った。" % [state.short_name(target), state.name_of("pc")]
+		var on_cd := int(h["self"].get("refusal_cooldown", 0)) > 0
+		h["self"]["refusal_cooldown"] = 2
+		h["pc"]["mood"] = clampi(int(h["pc"].get("mood", 50)) - state.rng.randi_range(4, 8), 0, 100)
+		h["pc"]["affection"] = clampi(int(h["pc"].get("affection", 0)) - state.rng.randi_range(1, 2), 0, 100)
+		var ref_line := ""
+		if on_cd:
+			ref_line = "%s glared at %s and stepped back. \"I already said no.\"" % [state.short_name(target), state.name_of("pc")] if _is_en() else "%sは%sをじっと睨み、一歩距離を取った。「さっきも嫌って言ったでしょ」" % [state.short_name(target), state.name_of("pc")]
+		else:
+			ref_line = "%s pulled back, looking uncomfortable with %s's sudden touch." % [state.short_name(target), state.name_of("pc")] if _is_en() else "%sは%sの手をそっと払いのけ、気まずそうに距離を取った。" % [state.short_name(target), state.name_of("pc")]
 		var ref_tags := Tags.derive(state, target)
 		ref_tags.append("refused")
-		Dialogue.note_reaction(state, target, {"text": [ref_line], "tags": ref_tags}, cmd_id + "_refused")
+		Dialogue.note_reaction(state, target, {"text": [ref_line], "tags": ref_tags, "face": "angry"}, cmd_id + "_refused")
 		msgs.append(ref_line)
 		state.mark_met(target, "pc")
 		return msgs
 	var gain := state.rng.randi_range(GAIN_MIN, GAIN_MAX)
 	var mood_delta := state.rng.randi_range(3, 6) if str(h["pc"].get("relation", "")) == "lover" else state.rng.randi_range(1, 3)
-	h["self"]["mood"] = clampi(int(h["self"].get("mood", 0)) + mood_delta, -50, 50)
+	h["pc"]["mood"] = clampi(int(h["pc"].get("mood", 50)) + mood_delta, 0, 100)
 	h["self"]["arousal"] = clampi(int(h["self"].get("arousal", 0)) + state.rng.randi_range(3, 5), 0, 100)
+	h["pc"]["affection"] = clampi(int(h["pc"].get("affection", 0)) + state.rng.randi_range(1, 2), 0, 100)
 	var line := _pick_line(target, "nonsex", states, part, _tier(v), compare, state.short_name(target), state.name_of("pc"), state.name_of("rival"), state.rng, state.name_of("pc"))
 	record_interaction(h, "pc", part, gain)
 	if not line.is_empty():
 		var render_tags := Tags.derive(state, target)
 		render_tags.append("act:" + ("kiss" if part == "mouth" else part))
-		Dialogue.note_reaction(state, target, {"text": [line], "tags": render_tags}, cmd_id)
+		Dialogue.note_reaction(state, target, {"text": [line], "tags": render_tags, "face": "blush"}, cmd_id)
 		msgs.append(line)
 		_maybe_append_oblivious(msgs, state, target, "pc", states, part, _tier(v), compare)
 	_set_peek(state, target, part)
@@ -744,17 +759,137 @@ static func run_rival_steps(state: State, passive: bool) -> Array:
 	return res["messages"]
 
 
+static func _living_world_lines() -> Dictionary:
+	return {
+		"marisa": {
+			"one": [
+				"{name} adjusted her hat brim and glanced toward {pc}, humming a quiet tune.",
+				"{name} tapped her fingers on her broomstick, looking restless.",
+				"{name} let out a small yawn and stretched her arms above her head."
+			],
+			"multi": [
+				"{name} leaned against the wall and gave {pc} a sideways grin.\n\"Hey, got anything interesting planned, or are we just hanging around?\"",
+				"{name} fidgeted with her ribbon, her cheeks faintly warm.\n\"...What? Stop staring like that, it's distracting!\"",
+				"{name} glanced toward the doorway, then lowered her voice.\n\"Feels like everyone's got something on their mind today, huh?\""
+			]
+		},
+		"reimu": {
+			"one": [
+				"{name} sipped her tea slowly, keeping a quiet eye on {pc}.",
+				"{name} smoothed down her skirt and sighed softly.",
+				"{name} blinked drowsily, resting her chin in one hand."
+			],
+			"multi": [
+				"{name} set her teacup down and looked over at {pc}.\n\"You're unusually quiet. Did something happen earlier?\"",
+				"{name} tucked a loose strand of hair behind her ear, looking away.\n\"...If you're going to stand that close, at least say something.\"",
+				"{name} glanced outside toward the shrine grounds, then back.\n\"It's peaceful right now... though it never stays that way for long.\""
+			]
+		},
+		"sakuya": {
+			"one": [
+				"{name} checked her pocket watch with a practiced, unreadable expression.",
+				"{name} straightened her apron and offered {pc} a polite, measured nod.",
+				"{name} paused mid-step, her gaze lingering on {pc} for a fraction of a second."
+			],
+			"multi": [
+				"{name} folded her hands neatly in front of her.\n\"Everything is in order. Do let me know if you require anything, {pc}.\"",
+				"{name} paused while tidying the table, her composure slipping just a little.\n\"...You have a habit of watching people very closely, don't you?\"",
+				"{name} glanced toward the corridor before speaking softly.\n\"We have a moment to ourselves. Try not to waste it.\""
+			]
+		},
+		"sanae": {
+			"one": [
+				"{name} smiled brightly and clasped her hands together.",
+				"{name} adjusted her hair ornament, glancing at {pc} with curiosity.",
+				"{name} hummed softly, looking around the room with a cheerful air."
+			],
+			"multi": [
+				"{name} tilted her head with a warm smile.\n\"You look like you've got something on your mind, {pc}. Want to talk?\"",
+				"{name} pressed her hands to her cheeks, looking a little flustered.\n\"Ah—sorry, I was just thinking about something!\"",
+				"{name} looked around the room and lowered her voice conspiratorially.\n\"It's nice when we get a quiet moment like this, isn't it?\""
+			]
+		}
+	}
+
+
+static func tick_living_world(state: State, passive: bool = false) -> Array:
+	var out := []
+	var pc_room := str(state.pc.get("room", ""))
+	var slot := str(state.slot)
+	var baseline := 55 if slot == "morning" else (45 if slot == "night" else 50)
+	var in_room := []
+	for id in state.heroines.keys():
+		var h: Dictionary = state.heroines[id]
+		var cd := int(h["self"].get("refusal_cooldown", 0))
+		if cd > 0:
+			h["self"]["refusal_cooldown"] = cd - 1
+		var ag := int(h["self"].get("afterglow", 0))
+		if ag > 0:
+			h["self"]["afterglow"] = ag - 1
+		var m := int(h["pc"].get("mood", 50))
+		if m < baseline:
+			h["pc"]["mood"] = mini(baseline, m + 1)
+		elif m > baseline:
+			h["pc"]["mood"] = maxi(baseline, m - 1)
+		if str(h["self"].get("room", "")) == pc_room:
+			in_room.append(id)
+	var prev_in_room: Array = state.pc.get("_lw_room_ids", [])
+	state.pc["_lw_room_ids"] = in_room.duplicate()
+	if passive and not prev_in_room.is_empty():
+		for id in in_room:
+			if not prev_in_room.has(id):
+				out.append("%s stepped into the room." % state.short_name(id))
+		for id in prev_in_room:
+			if not in_room.has(id) and state.heroines.has(id):
+				out.append("%s left the room." % state.short_name(id))
+	if in_room.is_empty():
+		if passive and state.rng.randf() < 0.25:
+			var distant := [
+				"Soft footsteps echo briefly down the hallway outside.",
+				"A faint voice drifts from another room, then fades into quiet.",
+				"A door clicks shut somewhere else in the mansion."
+			]
+			out.append(distant[state.rng.randi_range(0, distant.size() - 1)])
+		return out
+	var picked: String = in_room[state.rng.randi_range(0, in_room.size() - 1)]
+	var ph: Dictionary = state.heroines[picked]
+	var arousal := int(ph["self"].get("arousal", 0))
+	var ag_val := int(ph["self"].get("afterglow", 0))
+	var aff := int(ph["pc"].get("affection", 0))
+	var chance := 0.45 if passive else (0.25 if (ag_val > 0 or arousal >= 70) else 0.15)
+	if state.rng.randf() >= chance:
+		return out
+	if passive and (aff >= 40 or arousal >= 60):
+		ph["pc"]["mood"] = clampi(int(ph["pc"].get("mood", 50)) + 1, 0, 100)
+	var bank := _living_world_lines()
+	if not bank.has(picked):
+		return out
+	var rel := str(ph["pc"].get("relation", "stranger"))
+	var ref_cd := int(ph["self"].get("refusal_cooldown", 0))
+	var drunk := int(ph["self"].get("drunk", 0))
+	var allow_playful := ref_cd == 0 and (aff >= 30 or rel != "stranger" or drunk > 0 or ag_val > 0)
+	var pool: Array = bank[picked]["multi"] if (allow_playful and state.rng.randf() < 0.5) else bank[picked]["one"]
+	var raw: String = pool[state.rng.randi_range(0, pool.size() - 1)]
+	var line := raw.replace("{name}", state.short_name(picked)).replace("{pc}", state.name_of("pc"))
+	Dialogue.note_reaction(state, picked, {"text": [line], "tags": Tags.derive(state, picked), "face": "blush" if (ag_val > 0 or arousal >= 70) else "neutral"}, "living_world")
+	out.append(line)
+	return out
+
+
 static func extra_rival_turn(state: State, passive: bool) -> Array:
+	var lw := tick_living_world(state, passive)
 	ensure_extra_turns(state)
 	var extra := clampi(int(state.rival.get("extra_turns", 0)), EXTRA_TURNS_OFF, EXTRA_TURNS_MAX)
 	if extra <= 0:
-		return []
+		return lw
 	var every := int(state.balance("tick")["npc_every"])
 	var idx := extra_turn_index(state.tick, every, Clock.ap_max(state))
 	if idx < 1 or idx > extra:
-		return []
+		return lw
 	DevLog.debug("Rival", "extra turn tick=%d index=%d/%d" % [state.tick, idx, extra])
-	return run_rival_steps(state, passive)
+	var rv := run_rival_steps(state, passive)
+	lw.append_array(rv)
+	return lw
 
 
 class _DragScrollHelper extends Node:

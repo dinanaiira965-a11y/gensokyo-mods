@@ -16,3 +16,7 @@ __pycache__/
 # Godot import/cache if any
 .godot/
 *.import
+
+# Local environment overrides
+.env
+CHANGELOG_LOCAL.md

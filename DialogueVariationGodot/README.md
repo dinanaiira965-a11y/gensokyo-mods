@@ -22,7 +22,7 @@ The mod organizes each character CSV by the layer of dialogue it varies:
 
 ## Build Commands
 
-Run with Godot 4.7.2 (`Godot_v4.7.2-stable_linux.x86_64`):
+Run with Godot 4.7.2 (`Godot_v4.7.2-stable_linux.x86_64` on Linux, or `Godot_v4.7.2-stable_win64_console.exe` on Windows):
 
 ```bash
 # Full build (all 4 heroines -> canonical per-heroine PCKs + combined v1 patch-chain PCK)
