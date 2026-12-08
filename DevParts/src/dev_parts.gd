@@ -198,6 +198,9 @@ static func record_interaction(h: Dictionary, actor: String, part: String, gain:
 static func apply_act(h: Dictionary, actor: String, act: String, rng: RandomNumberGenerator = null) -> void:
 	if not ACT_PARTS.has(act):
 		return
+	ensure_heroine(h)
+	if h.has("self"):
+		h["self"]["afterglow"] = 2
 	var mapping: Dictionary = ACT_PARTS[act]
 	for part in mapping.keys():
 		var gain := rng.randi_range(GAIN_MIN, GAIN_MAX) if rng != null else randi_range(GAIN_MIN, GAIN_MAX)

@@ -40,5 +40,28 @@ func _init() -> void:
 		printerr("FAIL: parse_llm_response got ", parsed)
 		failed += 1
 
+	# 5. Cache priority (cache_first: true vs false) & saved cache hit
+	LlmDialogue.save_generated_dv("marisa", "talk", "default", ["creampied"], "{name}「Cached test」", "blush", "test-model")
+	var cfg_on := LlmDialogue.default_config()
+	cfg_on["enabled"] = true
+	cfg_on["cache_first"] = true
+	var hit := LlmDialogue.get_cached_entry(null, "marisa", "talk", ["creampied"], cfg_on)
+	cfg_on["cache_first"] = false
+	var miss := LlmDialogue.get_cached_entry(null, "marisa", "talk", ["creampied"], cfg_on)
+	if hit.get("text", []) == ["{name}「Cached test」"] and hit.get("face", "") == "blush" and miss.is_empty():
+		passed += 1
+	else:
+		printerr("FAIL: cache priority got hit=", hit, " miss=", miss)
+		failed += 1
+
+	# 6. Context & Voice in payload
+	var ctx_payload := LlmDialogue.build_payload(cfg, "marisa", "thoughts", "lover", [], [], {"location": "bedroom", "slot": "night", "affection": 80, "mood": 65, "arousal": 40})
+	var ctx_msg := str(ctx_payload["messages"][1]["content"])
+	if ctx_msg.contains("Location: bedroom") and ctx_msg.contains("Casual, energetic"):
+		passed += 1
+	else:
+		printerr("FAIL: context payload missing expected fields")
+		failed += 1
+
 	print("LlmDialogue tests passed: %d / failed: %d" % [passed, failed])
 	quit(1 if failed > 0 else 0)

@@ -15,6 +15,8 @@ const HIGH_SIGNAL_TAGS := [
 ]
 
 static var _cache: Dictionary = {}
+static var _cache_loaded: bool = false
+static var _in_flight: bool = false
 
 
 static func default_config() -> Dictionary:
@@ -121,7 +123,153 @@ static func parse_llm_response(raw_body: String) -> Dictionary:
 	return {"ok": true, "line": line, "face": face}
 
 
+static func _cache_key(heroine: String, key: String, state_name: String, hs_tags: Array[String]) -> String:
+	return "%s|%s|%s|%s" % [heroine.to_lower(), key, state_name, ";".join(hs_tags)]
+
+
+static func _ensure_cache_loaded() -> void:
+	if _cache_loaded:
+		return
+	_cache_loaded = true
+	var da := DirAccess.open(GEN_DV_DIR)
+	if da == null:
+		return
+	da.list_dir_begin()
+	var fname := da.get_next()
+	while not fname.is_empty():
+		if not da.current_is_dir() and fname.ends_with(".csv"):
+			var heroine := fname.get_basename().to_lower()
+			var f := FileAccess.open(GEN_DV_DIR + fname, FileAccess.READ)
+			if f != null:
+				var first := true
+				while not f.eof_reached():
+					var row := f.get_csv_line()
+					if first:
+						first = false
+						continue
+					if row.size() >= 9 and not row[0].is_empty() and not row[5].is_empty():
+						var tags_arr: Array[String] = []
+						for t in row[2].split(";"):
+							var ts := t.strip_edges()
+							if not ts.is_empty():
+								tags_arr.append(ts)
+						_cache[_cache_key(heroine, row[0], row[1], tags_arr)] = {"line": row[5], "face": row[8]}
+				f.close()
+		fname = da.get_next()
+	da.list_dir_end()
+
+
+static func _state_name_for(state, id: String, tags: Array) -> String:
+	if tags.has("with_rival"):
+		return "with_rival"
+	if tags.has("drunk"):
+		return "drunk"
+	if tags.has("coerced"):
+		return "coerced"
+	if state != null and state.heroines.has(id):
+		var rel := str(state.heroines[id].get("pc", {}).get("relation", "default"))
+		return rel if not rel.is_empty() else "default"
+	return "default"
+
+
+static func _game_state() -> Node:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		return (loop as SceneTree).root.get_node_or_null("GameState")
+	return null
+
+
+static func _build_context(state, id: String) -> Dictionary:
+	if state == null:
+		return {}
+	var ctx := {
+		"location": str(state.pc.get("room", "")),
+		"slot": str(state.slot),
+	}
+	if state.heroines.has(id):
+		var h: Dictionary = state.heroines[id]
+		ctx["affection"] = int(h.get("pc", {}).get("affection", 0))
+		ctx["mood"] = int(h.get("pc", {}).get("mood", 50))
+		ctx["arousal"] = int(h.get("self", {}).get("arousal", 0))
+	var others: Array[String] = []
+	var room := str(state.pc.get("room", ""))
+	for hid in state.heroines.keys():
+		if hid != id and str(state.heroines[hid].get("self", {}).get("room", "")) == room:
+			others.append(str(hid))
+	if not others.is_empty():
+		ctx["others_present"] = ", ".join(others)
+	return ctx
+
+
+static func get_cached_entry(state, id: String, key: String, tags: Array, cfg_override: Dictionary = {}) -> Dictionary:
+	if not id.to_lower() in ["marisa", "reimu", "sakuya", "sanae"]:
+		return {}
+	var cfg := cfg_override if not cfg_override.is_empty() else load_config()
+	if not bool(cfg.get("enabled", false)) or not bool(cfg.get("cache_first", true)):
+		return {}
+	_ensure_cache_loaded()
+	var hs_tags := filter_high_signal_tags(tags)
+	var st := _state_name_for(state, id, tags)
+	var ck := _cache_key(id, key, st, hs_tags)
+	if not _cache.has(ck):
+		return {}
+	var cached: Dictionary = _cache[ck]
+	return {"text": [str(cached.get("line", ""))], "face": str(cached.get("face", "neutral")), "mods": false}
+
+
+static func format_line(state, id: String, raw_line: String) -> String:
+	if state == null:
+		return raw_line
+	var out: String = raw_line.replace("{name}", str(state.short_name(id))).replace("{pc}", str(state.name_of("pc")))
+	var rival_call: String = str(state.name_of("rival"))
+	if state.heroines.has(id) and state.def(id) != null:
+		rival_call = str(state.def(id).get("rival_call", rival_call))
+	return out.replace("{rival}", str(state.name_of("rival"))).replace("{rival_call}", rival_call)
+
+
+static func maybe_request_to_log(state, id: String, key: String, tags: Array, on_log: Callable = Callable()) -> void:
+	if not id.to_lower() in ["marisa", "reimu", "sakuya", "sanae"]:
+		return
+	var cfg := load_config()
+	if not bool(cfg.get("enabled", false)) or _in_flight:
+		return
+	var gs := _game_state()
+	if on_log.is_null() and gs == null:
+		return
+	var host := gs if gs != null else null
+	if host == null:
+		return
+	_in_flight = true
+	var recent: Array = gs.log.slice(maxi(0, gs.log.size() - 5), gs.log.size()) if gs != null else []
+	var st := _state_name_for(state, id, tags)
+	var ctx := _build_context(state, id)
+	request_line_live(host, id, key, st, tags, recent, func(res: Dictionary) -> void:
+		_in_flight = false
+		if not bool(res.get("ok", false)):
+			return
+		var raw_line := str(res.get("line", ""))
+		var face := str(res.get("face", "neutral"))
+		var rendered := format_line(state, id, raw_line)
+		if state != null and state.heroines.has(id):
+			state.reaction[id] = face
+		if not on_log.is_null():
+			on_log.call(rendered)
+		elif gs != null:
+			gs.message(rendered)
+	, ctx)
+
+
+static func maybe_override_thought(state, id: String, key: String, tags: Array) -> Dictionary:
+	var cached := get_cached_entry(state, id, key, tags)
+	if not cached.is_empty():
+		return cached
+	maybe_request_to_log(state, id, key, tags, func(_rendered: String) -> void: pass)
+	return {}
+
+
 static func save_generated_dv(heroine: String, key: String, state_name: String, tags: Array[String], line: String, face: String, model: String) -> void:
+	_ensure_cache_loaded()
+	_cache[_cache_key(heroine, key, state_name, tags)] = {"line": line, "face": face}
 	DirAccess.make_dir_recursive_absolute(GEN_DV_DIR)
 	var path := GEN_DV_DIR + heroine + ".csv"
 	var need_header := not FileAccess.file_exists(path)
@@ -135,7 +283,7 @@ static func save_generated_dv(heroine: String, key: String, state_name: String, 
 	f.store_csv_line([key, state_name, ";".join(tags), "", line, line, line, line, face, "llm:" + model, "false", "false", "true", "false", ""])
 
 
-static func request_line_live(host: Node, heroine: String, key: String, state_name: String, tags: Array, recent_lines: Array, on_done: Callable) -> void:
+static func request_line_live(host: Node, heroine: String, key: String, state_name: String, tags: Array, recent_lines: Array, on_done: Callable, context: Dictionary = {}) -> void:
 	var cfg := load_config()
 	if not bool(cfg.get("enabled", false)) or host == null:
 		on_done.call({"ok": false})
@@ -147,7 +295,7 @@ static func request_line_live(host: Node, heroine: String, key: String, state_na
 	var api_key := str(cfg.get("api_key", "")).strip_edges()
 	if not api_key.is_empty():
 		headers.append("Authorization: Bearer " + api_key)
-	var payload := build_payload(cfg, heroine, key, state_name, tags, recent_lines)
+	var payload := build_payload(cfg, heroine, key, state_name, tags, recent_lines, context)
 	http.request_completed.connect(func(_res: int, code: int, _hdrs: PackedStringArray, body: PackedByteArray) -> void:
 		if is_instance_valid(http):
 			http.queue_free()
@@ -183,6 +331,16 @@ static func build_options_panel(p: VBoxContainer) -> void:
 		save_config(c)
 	)
 	p.add_child(toggle)
+
+	var cache_toggle := CheckButton.new()
+	cache_toggle.text = "Cache First (reuse generated lines)"
+	cache_toggle.button_pressed = bool(cfg.get("cache_first", true))
+	cache_toggle.toggled.connect(func(on: bool) -> void:
+		var c := load_config()
+		c["cache_first"] = on
+		save_config(c)
+	)
+	p.add_child(cache_toggle)
 
 	var url_edit := LineEdit.new()
 	url_edit.placeholder_text = "API URL (e.g. http://localhost:11434/v1/chat/completions)"
@@ -225,6 +383,16 @@ static func build_options_panel(p: VBoxContainer) -> void:
 	)
 	p.add_child(prompt_edit)
 
+	var reset_btn := Button.new()
+	reset_btn.text = "Reset Prompt to Default"
+	reset_btn.pressed.connect(func() -> void:
+		prompt_edit.text = DEFAULT_SYSTEM_PROMPT
+		var c := load_config()
+		c["system_prompt"] = DEFAULT_SYSTEM_PROMPT
+		save_config(c)
+	)
+	p.add_child(reset_btn)
+
 	var status := Label.new()
 	var test_btn := Button.new()
 	test_btn.text = "Test Connection"
@@ -239,4 +407,28 @@ static func build_options_panel(p: VBoxContainer) -> void:
 		)
 	)
 	p.add_child(test_btn)
+
+	var log_test_btn := Button.new()
+	log_test_btn.text = "Test Log Injection"
+	log_test_btn.pressed.connect(func() -> void:
+		var gs := _game_state()
+		if gs == null:
+			status.text = "GameState not found."
+			return
+		var c := load_config()
+		if bool(c.get("enabled", false)):
+			status.text = "Sending live line to log..."
+			request_line_live(p, "marisa", "talk", "default", [], gs.log.slice(maxi(0, gs.log.size() - 5), gs.log.size()), func(res: Dictionary) -> void:
+				var ok := bool(res.get("ok", false))
+				var msg := format_line(gs.state, "marisa", str(res.get("line", ""))) if ok else "[LLM Test] Fallback line injected into game log."
+				gs.message(msg)
+				if is_instance_valid(status):
+					status.text = ("Injected live: " if ok else "API offline, injected test: ") + msg
+			)
+		else:
+			var test_msg := "[LLM Test] Log injection verified."
+			gs.message(test_msg)
+			status.text = "Injected into log: " + test_msg
+	)
+	p.add_child(log_test_btn)
 	p.add_child(status)

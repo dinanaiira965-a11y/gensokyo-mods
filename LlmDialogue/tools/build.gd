@@ -73,6 +73,34 @@ func _init() -> void:
 	var ext_end := with_call.find("\n")
 	var patched_opt := with_call.substr(0, ext_end + 1) + "const LlmDialogue = preload(\"res://scripts/llm_dialogue.gd\")\n" + with_call.substr(ext_end + 1)
 
+	var dlg_path := "res://scripts/dialogue.gd"
+	if not FileAccess.file_exists(dlg_path):
+		printerr("BUILD FAILED: missing ", dlg_path)
+		quit(1)
+		return
+	var dlg_src := FileAccess.get_file_as_string(dlg_path)
+	var pick_anchor := "static func pick(state: State, id: String, key: String, tags: Array, extra_vars: Dictionary = {}) -> String:\n\tvar entry: = pick_entry(state, id, key, tags)"
+	var pick_repl := "static func pick(state: State, id: String, key: String, tags: Array, extra_vars: Dictionary = {}) -> String:\n\tvar llm_entry: = LlmDialogue.get_cached_entry(state, id, key, tags)\n\tvar entry: = llm_entry if not llm_entry.is_empty() else pick_entry(state, id, key, tags)\n\tif llm_entry.is_empty():\n\t\tLlmDialogue.maybe_request_to_log(state, id, key, tags)"
+	if dlg_src.find(pick_anchor) == -1:
+		printerr("BUILD FAILED: pick anchor not found in dialogue.gd")
+		quit(1)
+		return
+	dlg_src = dlg_src.replace(pick_anchor, pick_repl)
+	var thought_anchor := "return render(state, id, key, pick_entry(state, id, key, tags, false), tags, {}, false, false)"
+	var thought_repl := "var llm_entry: = LlmDialogue.maybe_override_thought(state, id, key, tags)\n\tvar entry: = llm_entry if not llm_entry.is_empty() else pick_entry(state, id, key, tags, false)\n\treturn render(state, id, key, entry, tags, {}, false, false)"
+	if dlg_src.find(thought_anchor) == -1:
+		printerr("BUILD FAILED: thought anchor not found in dialogue.gd")
+		quit(1)
+		return
+	dlg_src = dlg_src.replace(thought_anchor, thought_repl)
+	var dlg_ext := dlg_src.find("extends RefCounted")
+	if dlg_ext == -1:
+		printerr("BUILD FAILED: extends not found in dialogue.gd")
+		quit(1)
+		return
+	var dlg_ext_end := dlg_src.find("\n", dlg_ext)
+	var patched_dlg := dlg_src.substr(0, dlg_ext_end + 1) + "const LlmDialogue = preload(\"res://scripts/llm_dialogue.gd\")\n" + dlg_src.substr(dlg_ext_end + 1)
+
 	var stage := ProjectSettings.globalize_path("res://Mods/LlmDialogue/dist/.gdc_stage")
 	DirAccess.make_dir_recursive_absolute(stage + "/scripts/ui/overlays")
 	var f1 := FileAccess.open(stage + "/scripts/llm_dialogue.gd", FileAccess.WRITE)
@@ -81,9 +109,12 @@ func _init() -> void:
 	var f2 := FileAccess.open(stage + "/scripts/ui/overlays/options_menu.gd", FileAccess.WRITE)
 	f2.store_string(patched_opt)
 	f2.close()
+	var f3 := FileAccess.open(stage + "/scripts/dialogue.gd", FileAccess.WRITE)
+	f3.store_string(patched_dlg)
+	f3.close()
 
 	var gdre_bin := _get_gdre_bin()
-	for gd_rel: String in ["scripts/llm_dialogue.gd", "scripts/ui/overlays/options_menu.gd"]:
+	for gd_rel: String in ["scripts/llm_dialogue.gd", "scripts/ui/overlays/options_menu.gd", "scripts/dialogue.gd"]:
 		var gd_abs: String = stage + "/" + gd_rel
 		var gdc_abs: String = gd_abs.substr(0, gd_abs.length() - 3) + ".gdc"
 		if FileAccess.file_exists(gdc_abs):
@@ -100,6 +131,8 @@ func _init() -> void:
 		"res://scripts/llm_dialogue.gdc": FileAccess.get_file_as_bytes(stage + "/scripts/llm_dialogue.gdc"),
 		"res://scripts/ui/overlays/options_menu.gd": FileAccess.get_file_as_bytes(stage + "/scripts/ui/overlays/options_menu.gd"),
 		"res://scripts/ui/overlays/options_menu.gdc": FileAccess.get_file_as_bytes(stage + "/scripts/ui/overlays/options_menu.gdc"),
+		"res://scripts/dialogue.gd": FileAccess.get_file_as_bytes(stage + "/scripts/dialogue.gd"),
+		"res://scripts/dialogue.gdc": FileAccess.get_file_as_bytes(stage + "/scripts/dialogue.gdc"),
 	}
 	var res := PckWriter.write_pck(ProjectSettings.globalize_path(OUT_PCK), files, false)
 	if not bool(res.get("ok", false)):
