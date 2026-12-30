@@ -3,6 +3,9 @@
 > [!CAUTION]
 > **Do It At Your Own Risk:** These unofficial mods are provided "as is" without any warranty. Back up your saves before installing, and **read each mod's individual `README.md`** (especially [LlmDialogue/README.md](LlmDialogue/README.md)) before using it—the author is not responsible for any game issues, save corruption, API costs, or unexpected behavior.
 
+> [!IMPORTANT]
+> **Requires Erosoft Expanded Edition:** This mod suite **requires** the creator mod patches from **Erosoft Expanded Edition** through **v1.07.7** (`1.07 → 1.07.2 → 1.07.3 → 1.07.4 → 1.07.5 → 1.07.6 → 1.07.7`) to be installed first. It will **not** work on a plain unmodded v1.07 installation.
+
 A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1.07.7 base)**, packaged as chain-installable `.pck` archives via `PatchLoader`.
 
 ---
@@ -21,8 +24,13 @@ A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1
 - **2 Dedicated Room Actions:** Adds `Grope Chest` and `Pat Rear` buttons in the **Intimate** tab in open rooms (leaving default commands untouched). The former `Tease Lips` action was removed and its dialogue was moved into `DialogueVariationGodot`'s `kiss` lines (while `mouth` remains tracked for oral scenes and rival kiss reactions).
 - **State- & Tier-Aware CSV Reactions:** Editable per-heroine CSVs (`DevParts/src/characters/*.csv`) supporting relationship/situational states (`default`, `lover`, `pc_lover_by_rival`, `rival_lover_by_pc`, `coerced`, `drunk`, `with_rival`) and bystander reactions.
 - **16 New Character-Initiated Interactions:** Extends `Behavior` with 16 additional character-initiated moments, integrated with `Tags.derive()` and `Dialogue.note_reaction()` for runtime dialogue/LLM mod compatibility.
-- **Extra Rival Turn (Start Settings → Rival Tab):** Adds rival-only turns after the normal NPC turns (`Off`, `Base`, `+1 turn`, `+2 turns`). The same amount is added to the rival's per-slot action budget, so the extra turns can actually be used. `+1` acts on the 3rd action point; `+2` also acts on the 5th. Existing saves migrate their old rival-activity range automatically.
-- **UI Quality-of-Life:** Adds an **Exit** button on the Title screen and **drag-to-scroll** (left-click drag & touchscreen) on Start Settings tabs.
+- **Rival Movement (Start Settings → Rival → `Rival Movement (DevParts)`):** Adds an **`Enable Extra Rival Movement`** toggle and an **`Actions per Session`** stepper (`Default (2)`, `3 / session`, `4 / session`, `5 / session`), integrated into the Erosoft Expanded Edition Start Settings browser card.
+  - `Default (2)` = normal ticks `2, 4`
+  - `3 / session` = ticks `1, 2, 4`
+  - `4 / session` = ticks `1, 2, 3, 4`
+  - `5 / session` = ticks `1, 2, 3, 4, 5` (matches player AP)
+  - Automatically raises the rival's per-slot action budget to match the selected target.
+- **UI Quality-of-Life:** Adds an **Exit** button on the Title screen and a global **`Touchscreen Drag Scroll`** toggle in **Settings → General** (saved in `user://devparts_settings.cfg`, default **On**). Uses a 6 px drag threshold and attaches automatically to every `ScrollContainer` across all windows/lists (Start Settings sidebar & pages, Status Overview, Options, Gallery, Recall, Command bar, Sex Scene) with zero file conflict with `LlmDialogue`.
 
 ### 3. `Bundle` (optional all-in-one, `1.07.7 → 1.07.8`)
 - Combines `DialogueVariationGodot` and `DevParts` into **one single `.pck`** (`Mods/Bundle/dist/ふしだら幻想郷_patch_1.07.7-1.07.8.pck`) with zero file collisions. Use **either** this bundle **or** the split chain below—not both.
@@ -32,8 +40,9 @@ A collection of non-destructive, CSV-driven mods for **ふしだら幻想郷 (v1
 ## Installation (Players)
 
 > [!IMPORTANT]
-> - **Required Base Patch:** Your game **must** have the creator chain through **v1.07.7** installed (`1.07 → 1.07.2 → 1.07.3 → 1.07.4 → 1.07.5 → 1.07.6 → 1.07.7`; e.g. `v1.05` + `1.05-1.06.pck` + `1.06-1.07.pck` + those creator layers).
+> - **Required Base Mod:** Your game **must** have **Erosoft Expanded Edition** patches through **v1.07.7** installed (`1.07 → 1.07.2 → 1.07.3 → 1.07.4 → 1.07.5 → 1.07.6 → 1.07.7`; e.g. `v1.05` + `1.05-1.06.pck` + `1.06-1.07.pck` + those Erosoft Expanded Edition layers).
 > - **Filename Convention:** Keep the exact filenames. `PatchLoader` relies on `<title>_patch_<from>-<to>.pck` and only loads a pck whose `<from>` matches the current running version, so the split chain must be installed together in the same folder as the game executable.
+> - **GitHub Releases Note:** GitHub strips non-ASCII characters from uploaded asset names (turning `ふしだら幻想郷_patch_...` into `_patch_...`). After downloading from Releases, rename each file back to include the `ふしだら幻想郷` prefix so `PatchLoader` loads it.
 
 Choose **one** of the following setups:
 
@@ -136,7 +145,7 @@ Log lines look like:
 [2026-12-07T10:55:12] [DEBUG] [Rival] tick=3 steps=2/3 extra=1
 ```
 
-The log covers save migration, body-part interaction counts, PC/rival comparison results, dialogue key selection and fallbacks, rival action budget scheduling, extra rival turns, and CG preview errors. The logger is self-contained in `Mods/DevParts/src/dev_log.gd` and adds no network, LLM, or external dependencies.
+The log covers rival movement steps/extra turns/skip reasons (logged at `INFO` by default on both terminal and file), save migration, body-part interaction counts, PC/rival comparison results, dialogue key selection and fallbacks, rival action budget scheduling, and CG preview errors. The logger is self-contained in `Mods/DevParts/src/dev_log.gd` and adds no network, LLM, or external dependencies.
 
 ---
 

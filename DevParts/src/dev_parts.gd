@@ -730,35 +730,47 @@ static func ensure_extra_turns(state: State) -> void:
 	DevLog.info("Rival", "migrated legacy activity %d-%d -> extra=%d" % [min_s, max_s, extra])
 
 
+static func extra_turns_enabled(state: State) -> bool:
+	return bool(state.rival.get("extra_turns_enabled", false))
+
+
+static func rival_target_turns(state: State) -> int:
+	return clampi(int(state.rival.get("extra_turns", 2)), 2, 5)
+
+
 static func rival_budget(state: State, base: int) -> int:
 	ensure_extra_turns(state)
-	var extra := int(state.rival.get("extra_turns", 0))
-	if extra < 0:
-		return 0
-	if extra == 0:
-		return base
-	var every := int(state.balance("tick")["npc_every"])
-	return reserved_budget(base, extra, state.tick, every, Clock.ap_max(state))
+	if extra_turns_enabled(state):
+		var target := rival_target_turns(state)
+		if target > 2:
+			return maxi(base, mini(target, Clock.ap_max(state)))
+	return base
 
 
 static func run_rival_steps(state: State, passive: bool) -> Array:
 	ensure_extra_turns(state)
-	var extra := int(state.rival.get("extra_turns", 0))
-	if extra < 0:
-		DevLog.debug("Rival", "activity off")
-		return []
+	var full_on := extra_turns_enabled(state)
+	var target := rival_target_turns(state) if full_on else 0
 	if state.rival.get("gave_up", false):
-		DevLog.debug("Rival", "skipped: gave_up")
+		DevLog.info("Rival", "skipped: gave_up (day=%d slot=%s tick=%d)" % [state.day, str(state.slot), state.tick])
 		return []
 	if not state.ongoing_sex.is_empty():
-		DevLog.debug("Rival", "skipped: ongoing_sex")
+		DevLog.info("Rival", "skipped: ongoing_sex (day=%d slot=%s tick=%d)" % [state.day, str(state.slot), state.tick])
 		return []
 	if (SceneSex.active(state) and not SceneSexTime.time_flows(state)) or Events.has_pending(state):
-		DevLog.debug("Rival", "skipped: scene_or_event")
+		DevLog.info("Rival", "skipped: scene_or_event (day=%d slot=%s tick=%d)" % [state.day, str(state.slot), state.tick])
 		return []
+	var room_before := str(state.rival.get("room", ""))
+	var steps_before := int(state.rival.get("steps", 0))
 	var res := Rival.step(state, passive)
-	DevLog.debug("Rival", "tick=%d steps=%d/%d extra=%d" % [state.tick, int(state.rival.get("steps", 0)), Rival.actions_per_slot(state), extra])
-	return res["messages"]
+	var room_after := str(state.rival.get("room", ""))
+	var msgs: Array = res["messages"]
+	DevLog.info("Rival", "step day=%d slot=%s tick=%d room=%s->%s steps=%d->%d/%d target=%d passive=%s msgs=%d" % [
+		state.day, str(state.slot), state.tick, room_before, room_after,
+		steps_before, int(state.rival.get("steps", 0)), Rival.actions_per_slot(state),
+		target, str(passive), msgs.size()
+	])
+	return msgs
 
 
 static func _living_world_lines() -> Dictionary:
@@ -881,36 +893,93 @@ static func tick_living_world(state: State, passive: bool = false) -> Array:
 static func extra_rival_turn(state: State, passive: bool) -> Array:
 	var lw := tick_living_world(state, passive)
 	ensure_extra_turns(state)
-	var extra := clampi(int(state.rival.get("extra_turns", 0)), EXTRA_TURNS_OFF, EXTRA_TURNS_MAX)
-	if extra <= 0:
+	if not extra_turns_enabled(state):
 		return lw
 	var every := int(state.balance("tick")["npc_every"])
-	var idx := extra_turn_index(state.tick, every, Clock.ap_max(state))
-	if idx < 1 or idx > extra:
+	var ap_max := Clock.ap_max(state)
+	if every <= 0 or state.tick <= 0 or state.tick > ap_max or state.tick % every == 0:
 		return lw
-	DevLog.debug("Rival", "extra turn tick=%d index=%d/%d" % [state.tick, idx, extra])
+	var target := mini(rival_target_turns(state), ap_max)
+	var normal_turns := int(ap_max / every)
+	var needed_extra := maxi(0, target - normal_turns)
+	var odd_idx := int((state.tick + every - 1) / every)
+	if odd_idx < 1 or odd_idx > needed_extra:
+		return lw
+	DevLog.info("Rival", "extra turn day=%d slot=%s tick=%d/%d (target=%d/session)" % [state.day, str(state.slot), state.tick, ap_max, target])
 	var rv := run_rival_steps(state, passive)
 	lw.append_array(rv)
 	return lw
 
 
+const SETTINGS_PATH := "user://devparts_settings.cfg"
+static var _touch_scroll_loaded := false
+static var _touch_scroll_on := true
+
+
+static func touch_scroll_enabled() -> bool:
+	if not _touch_scroll_loaded:
+		_touch_scroll_loaded = true
+		var cf := ConfigFile.new()
+		if cf.load(SETTINGS_PATH) == OK:
+			_touch_scroll_on = bool(cf.get_value("ui", "touch_scroll", true))
+	return _touch_scroll_on
+
+
+static func set_touch_scroll_enabled(on: bool) -> void:
+	_touch_scroll_loaded = true
+	_touch_scroll_on = on
+	var cf := ConfigFile.new()
+	cf.load(SETTINGS_PATH)
+	cf.set_value("ui", "touch_scroll", on)
+	cf.save(SETTINGS_PATH)
+
+
 class _DragScrollHelper extends Node:
+	const DRAG_THRESHOLD := 6.0
 	var scroll: ScrollContainer
+	var pressed: bool = false
 	var dragging: bool = false
+	var start_pos: Vector2 = Vector2.ZERO
 
 	func _input(event: InputEvent) -> void:
 		if not is_instance_valid(scroll) or not scroll.is_visible_in_tree():
+			pressed = false
+			dragging = false
+			return
+		var on := true
+		var dp = load("res://scripts/dev_parts.gd")
+		if dp != null:
+			on = bool(dp.touch_scroll_enabled())
+		if not on:
+			pressed = false
 			dragging = false
 			return
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed and scroll.get_global_rect().has_point(event.position):
-				dragging = true
-			elif not event.pressed:
+				pressed = true
 				dragging = false
-		elif event is InputEventMouseMotion and dragging:
-			scroll.scroll_vertical -= int(event.relative.y)
+				start_pos = event.position
+			elif not event.pressed:
+				pressed = false
+				dragging = false
+		elif event is InputEventMouseMotion and pressed:
+			if not dragging and event.position.distance_to(start_pos) >= DRAG_THRESHOLD:
+				dragging = true
+			if dragging:
+				scroll.scroll_vertical -= int(event.relative.y)
+		elif event is InputEventScreenTouch:
+			if event.pressed and scroll.get_global_rect().has_point(event.position):
+				pressed = true
+				dragging = false
+				start_pos = event.position
+			elif not event.pressed:
+				pressed = false
+				dragging = false
 		elif event is InputEventScreenDrag and scroll.get_global_rect().has_point(event.position):
-			scroll.scroll_vertical -= int(event.relative.y)
+			if not dragging and event.position.distance_to(start_pos) >= DRAG_THRESHOLD:
+				dragging = true
+			if dragging:
+				scroll.scroll_vertical -= int(event.relative.y)
 
 
 static func enable_drag_scroll(scroll: ScrollContainer) -> void:
@@ -920,6 +989,74 @@ static func enable_drag_scroll(scroll: ScrollContainer) -> void:
 	var helper := _DragScrollHelper.new()
 	helper.scroll = scroll
 	scroll.add_child(helper)
+
+
+static func inject_options_toggle(menu: Node) -> void:
+	if not is_instance_valid(menu) or menu.has_meta("_dev_parts_touch_opt"):
+		return
+	var pages: Variant = menu.get("_pages")
+	if not (pages is Dictionary) or not (pages as Dictionary).has("general"):
+		return
+	var gen: Variant = (pages as Dictionary)["general"]
+	if not (gen is VBoxContainer):
+		return
+	menu.set_meta("_dev_parts_touch_opt", true)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var lbl := Label.new()
+	lbl.text = "Touchscreen Drag Scroll" if _is_en() else "タッチ操作のドラッグスクロール"
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.tooltip_text = "Enable finger/mouse drag scrolling across all windows and lists (saved globally)." if _is_en() else "全ウィンドウ・一覧で指やドラッグによるスクロールを有効にする。"
+	var cb := CheckButton.new()
+	cb.button_pressed = touch_scroll_enabled()
+	cb.focus_mode = Control.FOCUS_NONE
+	cb.toggled.connect(func(on: bool) -> void:
+		set_touch_scroll_enabled(on)
+	)
+	row.add_child(lbl)
+	row.add_child(cb)
+	(gen as VBoxContainer).add_child(row)
+
+
+static func _attach_recursive(node: Node) -> void:
+	if node is ScrollContainer:
+		enable_drag_scroll(node as ScrollContainer)
+	var scr: Variant = node.get_script()
+	if scr is Script and str((scr as Script).resource_path).ends_with("/options_menu.gd"):
+		inject_options_toggle.call_deferred(node)
+	for c in node.get_children():
+		_attach_recursive(c)
+
+
+class _TouchScrollManager extends Node:
+	func _ready() -> void:
+		get_tree().node_added.connect(_on_node_added)
+
+	func _on_node_added(node: Node) -> void:
+		if node is ScrollContainer:
+			var dp = load("res://scripts/dev_parts.gd")
+			if dp != null:
+				dp.enable_drag_scroll(node as ScrollContainer)
+		var scr: Variant = node.get_script()
+		if scr is Script and str((scr as Script).resource_path).ends_with("/options_menu.gd"):
+			var dp2 = load("res://scripts/dev_parts.gd")
+			if dp2 != null:
+				dp2.inject_options_toggle.call_deferred(node)
+
+
+static func install_touch_scroll(host: Node) -> void:
+	if host == null:
+		return
+	var tree := host.get_tree()
+	if tree == null or tree.root == null:
+		return
+	if tree.root.has_meta("_dev_parts_touch_mgr"):
+		return
+	tree.root.set_meta("_dev_parts_touch_mgr", true)
+	var mgr := _TouchScrollManager.new()
+	tree.root.add_child.call_deferred(mgr)
+	_attach_recursive(tree.root)
 
 
 static func maybe_little_act(state: State, id: String, passive: bool) -> Array:

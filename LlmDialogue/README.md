@@ -17,6 +17,6 @@ An optional, standalone add-on `.pck` (`ふしだら幻想郷_patch_1.07.9-1.07.
 ---
 
 ## Installation
-1. Install the creator chain through **v1.07.7**, then the offline split chain: `1.07.7-1.07.8` (`DialogueVariationGodot`), `1.07.8-1.07.9` (`DevParts`).
+1. Install **Erosoft Expanded Edition** patches through **v1.07.7**, then the offline split chain: `1.07.7-1.07.8` (`DialogueVariationGodot`), `1.07.8-1.07.9` (`DevParts`).
 2. Place `ふしだら幻想郷_patch_1.07.9-1.07.10.pck` in the same folder.
 3. Open **Options (`設定`)** in-game to enable **LLM Dialogue** and configure your endpoint.

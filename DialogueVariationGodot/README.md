@@ -57,7 +57,7 @@ godot --headless --path /path/to/recovered-project \
 
 ## Installation (V1 via Existing `PatchLoader`)
 
-1. Ensure the creator patch chain reaches `1.07.7` next to the game executable (`1.07 → 1.07.2 → 1.07.3 → 1.07.4 → 1.07.5 → 1.07.6 → 1.07.7`).
+1. Ensure **Erosoft Expanded Edition** patches through `1.07.7` are installed next to the game executable (`1.07 → 1.07.2 → 1.07.3 → 1.07.4 → 1.07.5 → 1.07.6 → 1.07.7`).
 2. Remove any older `ふしだら幻想郷_patch_<base>-<base>.1.pck` bundle from the game directory.
 3. Copy `dist/ふしだら幻想郷_patch_1.07.7-1.07.8.pck` next to the game executable. To continue the full split chain, also add `DevParts` (`1.07.8-1.07.9`) and optionally `LlmDialogue` (`1.07.9-1.07.10`).
 4. Launch the game normally.

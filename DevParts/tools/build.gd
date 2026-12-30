@@ -228,7 +228,7 @@ static func _parse_csv(path: String) -> Dictionary:
 
 static func _patch_main(src: String) -> Dictionary:
 	var anchor := "func _refresh_now() -> void:\n\tvar s: State = GameState.state"
-	var inject := anchor + "\n\tDevParts.update_open_room_cg(self, s)"
+	var inject := anchor + "\n\tDevParts.install_touch_scroll(self)\n\tDevParts.update_open_room_cg(self, s)"
 	return _replace_once(src, anchor, inject, "main._refresh_now open_room_cg")
 
 
@@ -253,7 +253,7 @@ static func _patch_clock(src: String) -> Dictionary:
 	return _replace_once(
 		src,
 		"\t\tmsgs.append_array(Behavior.npc_turn(state, passive))\n\tstate.pc.erase(\"walked\")",
-		"\t\tmsgs.append_array(Behavior.npc_turn(state, passive))\n\t\tmsgs.append_array(DevParts.extra_rival_turn(state, passive))\n\tstate.pc.erase(\"walked\")",
+		"\t\tmsgs.append_array(Behavior.npc_turn(state, passive))\n\tmsgs.append_array(DevParts.extra_rival_turn(state, passive))\n\tstate.pc.erase(\"walked\")",
 		"clock.extra_rival_turn"
 	)
 
@@ -270,7 +270,7 @@ static func _patch_new_game(src: String) -> Dictionary:
 	r = _replace_once(
 		r["text"],
 		"\t\t\t\"cum_speed\": cs_def,\n\t\t},",
-		"\t\t\t\"cum_speed\": cs_def,\n\t\t\t\"extra_turns\": \"0\",\n\t\t},",
+		"\t\t\t\"cum_speed\": cs_def,\n\t\t\t\"extra_turns\": \"2\",\n\t\t\t\"extra_turns_enabled\": false,\n\t\t},",
 		"new_game.defaults extra_turns"
 	)
 	if not bool(r["ok"]):
@@ -278,7 +278,7 @@ static func _patch_new_game(src: String) -> Dictionary:
 	r = _replace_once(
 		r["text"],
 		"\"rival\": [\"name\", \"power\", \"size\", \"cum_speed\", \"personality\", \"intelligence\", \"favorite\", \"natural_ntr\", \"night_raid\", \"ply_drink\", \"blackmail\", \"womanizer\", \"lend_demand\", \"lend_demand_rate\", \"ntr_hobby\", \"assault\"]",
-		"\"rival\": [\"name\", \"power\", \"size\", \"cum_speed\", \"personality\", \"intelligence\", \"favorite\", \"natural_ntr\", \"night_raid\", \"ply_drink\", \"blackmail\", \"womanizer\", \"lend_demand\", \"lend_demand_rate\", \"ntr_hobby\", \"assault\", \"extra_turns\"]",
+		"\"rival\": [\"name\", \"power\", \"size\", \"cum_speed\", \"personality\", \"intelligence\", \"favorite\", \"natural_ntr\", \"night_raid\", \"ply_drink\", \"blackmail\", \"womanizer\", \"lend_demand\", \"lend_demand_rate\", \"ntr_hobby\", \"assault\", \"extra_turns\", \"extra_turns_enabled\"]",
 		"new_game.in_game_keys"
 	)
 	if not bool(r["ok"]):
@@ -286,7 +286,7 @@ static func _patch_new_game(src: String) -> Dictionary:
 	r = _replace_once(
 		r["text"],
 		"\tif rv_s.has(\"natural_ntr\"):\n\t\trv[\"natural_ntr\"] = bool(rv_s[\"natural_ntr\"])",
-		"\tif rv_s.has(\"natural_ntr\"):\n\t\trv[\"natural_ntr\"] = bool(rv_s[\"natural_ntr\"])\n\tif rv_s.has(\"extra_turns\"):\n\t\trv[\"extra_turns\"] = clampi(int(rv_s[\"extra_turns\"]), -1, 2)",
+		"\tif rv_s.has(\"natural_ntr\"):\n\t\trv[\"natural_ntr\"] = bool(rv_s[\"natural_ntr\"])\n\tif rv_s.has(\"extra_turns\"):\n\t\trv[\"extra_turns\"] = clampi(int(rv_s[\"extra_turns\"]), 2, 5)\n\tif rv_s.has(\"extra_turns_enabled\"):\n\t\trv[\"extra_turns_enabled\"] = bool(rv_s[\"extra_turns_enabled\"])",
 		"new_game.apply_in_game extra_turns"
 	)
 	if not bool(r["ok"]):
@@ -302,7 +302,7 @@ static func _patch_new_game(src: String) -> Dictionary:
 	r = _replace_once(
 		r["text"],
 		"\"personality\": \"性格\", \"intelligence\": \"知性\", \"favorite\": \"本命\", \"natural_ntr\": \"自然発生NTR\"",
-		"\"personality\": \"性格\", \"intelligence\": \"知性\", \"favorite\": \"本命\", \"extra_turns\": \"追加行動\", \"natural_ntr\": \"自然発生NTR\"",
+		"\"personality\": \"性格\", \"intelligence\": \"知性\", \"favorite\": \"本命\", \"extra_turns\": \"追加行動\", \"extra_turns_enabled\": \"追加行動を使う\", \"natural_ntr\": \"自然発生NTR\"",
 		"new_game.changes label"
 	)
 	if not bool(r["ok"]):
@@ -310,7 +310,7 @@ static func _patch_new_game(src: String) -> Dictionary:
 	r = _replace_once(
 		r["text"],
 		"\t\t\t\telif FLAG_KEYS.has(k):\n\t\t\t\t\tbefore = I18n.t(\"オン\") if bool(before) else I18n.t(\"オフ\")\n\t\t\t\t\tafter = I18n.t(\"オン\") if bool(after) else I18n.t(\"オフ\")\n\t\t\t\tout.append(",
-		"\t\t\t\telif FLAG_KEYS.has(k):\n\t\t\t\t\tbefore = I18n.t(\"オン\") if bool(before) else I18n.t(\"オフ\")\n\t\t\t\t\tafter = I18n.t(\"オン\") if bool(after) else I18n.t(\"オフ\")\n\t\t\t\telif k == \"extra_turns\":\n\t\t\t\t\tvar et: = {\"-1\": I18n.t(\"なし\"), \"0\": I18n.t(\"標準\"), \"1\": I18n.t(\"+1回\"), \"2\": I18n.t(\"+2回\")}\n\t\t\t\t\tbefore = et.get(str(before), str(before))\n\t\t\t\t\tafter = et.get(str(after), str(after))\n\t\t\t\tout.append(",
+		"\t\t\t\telif FLAG_KEYS.has(k):\n\t\t\t\t\tbefore = I18n.t(\"オン\") if bool(before) else I18n.t(\"オフ\")\n\t\t\t\t\tafter = I18n.t(\"オン\") if bool(after) else I18n.t(\"オフ\")\n\t\t\t\telif k == \"extra_turns\":\n\t\t\t\t\tvar et: = {\"2\": I18n.t(\"標準（2回）\"), \"3\": I18n.t(\"3回\"), \"4\": I18n.t(\"4回\"), \"5\": I18n.t(\"5回\")}\n\t\t\t\t\tbefore = et.get(str(before), str(before))\n\t\t\t\t\tafter = et.get(str(after), str(after))\n\t\t\t\tout.append(",
 		"new_game.changes extra_turns"
 	)
 	if not bool(r["ok"]):
@@ -318,7 +318,7 @@ static func _patch_new_game(src: String) -> Dictionary:
 	return _replace_once(
 		r["text"],
 		"\tif not bool(rv.get(ASSAULT_KEY, d[\"rival\"][ASSAULT_KEY])):\n\t\tout.append(I18n.t(\"ライバルは無理やり襲わない\"))",
-		"\tif not bool(rv.get(ASSAULT_KEY, d[\"rival\"][ASSAULT_KEY])):\n\t\tout.append(I18n.t(\"ライバルは無理やり襲わない\"))\n\tvar extra_turns: = str(rv.get(\"extra_turns\", d[\"rival\"].get(\"extra_turns\", \"0\")))\n\tif extra_turns != \"0\":\n\t\tout.append(I18n.t(\"ライバルの追加行動：%s\") % (I18n.t(\"なし\") if extra_turns == \"-1\" else \"+\" + extra_turns))",
+		"\tif not bool(rv.get(ASSAULT_KEY, d[\"rival\"][ASSAULT_KEY])):\n\t\tout.append(I18n.t(\"ライバルは無理やり襲わない\"))\n\tvar extra_turns: = str(rv.get(\"extra_turns\", d[\"rival\"].get(\"extra_turns\", \"0\")))\n\tif extra_turns != \"2\":\n\t\tout.append(I18n.t(\"ライバルの行動回数：%s回\") % extra_turns)",
 		"new_game.summary extra_turns"
 	)
 
@@ -327,7 +327,7 @@ static func _patch_title(src: String) -> Dictionary:
 	return _replace_once(
 		src,
 		"\t_button(\"設定\", func (): options_pressed.emit())",
-		"\t_button(\"設定\", func (): options_pressed.emit())\n\t_button(\"Exit\" if DevParts._is_en() else \"終了\", func (): get_tree().quit())",
+		"\tDevParts.install_touch_scroll(self)\n\t_button(\"設定\", func (): options_pressed.emit())\n\t_button(\"Exit\" if DevParts._is_en() else \"終了\", func (): get_tree().quit())",
 		"title.exit_button"
 	)
 
@@ -343,8 +343,8 @@ static func _patch_setting_tabs(src: String) -> Dictionary:
 		return r1
 	return _replace_once(
 		str(r1["text"]),
-		"\t\t_ng._lock_last(grid, \"rival.favorite\")",
-		"\t\t_ng._lock_last(grid, \"rival.favorite\")\n\t\t_ng._rows.step_row(grid, \"Extra Rival Turn\" if DevParts._is_en() else \"ライバルの追加行動\", a, \"extra_turns\", \"0\", {\"-1\": \"Off\" if DevParts._is_en() else \"なし\", \"0\": \"Base\" if DevParts._is_en() else \"標準\", \"1\": \"+1 turn\" if DevParts._is_en() else \"+1回\", \"2\": \"+2 turns\" if DevParts._is_en() else \"+2回\"}, Callable(), \"Rival-only turns after normal NPC turns (+1 at tick 3, +2 adds tick 5). Raises the rival's per-slot action budget by the same amount.\" if DevParts._is_en() else \"通常NPCターンの後にライバルだけが動く追加ターン（+1で3、+2で3と5）。行動上限も同じ数だけ増える。\")",
+		"\t\t_mod_rows(grid, \"ライバルの手段\", [\"mod_rival_variety\", \"mod_rival_hypno\", \"mod_rival_combo\", \"mod_rival_sleep\", \"mod_rival_aphro\", \"mod_rival_ovul\", \"mod_rival_stamina\"])",
+		"\t\t_mod_rows(grid, \"ライバルの手段\", [\"mod_rival_variety\", \"mod_rival_hypno\", \"mod_rival_combo\", \"mod_rival_sleep\", \"mod_rival_aphro\", \"mod_rival_ovul\", \"mod_rival_stamina\"])\n\t\t_ng._rows.section(grid, \"Rival Movement (DevParts)\" if DevParts._is_en() else \"ライバルの追加行動（DevParts）\", \"Choose how many actions the rival takes per session (2-5).\" if DevParts._is_en() else \"毎時間帯にライバルが行動する回数を設定（2〜5回）。\")\n\t\tvar et_en_row: Dictionary = _ng._rows.bool_row(grid, \"Enable Extra Rival Movement\" if DevParts._is_en() else \"追加行動を使う\", a, \"extra_turns_enabled\", bool(d.get(\"extra_turns_enabled\", false)), \"Lets the rival act more than the default 2 times per session.\" if DevParts._is_en() else \"標準の2回より多くライバルが行動できるようにする。\", [\"オン\", \"オフ\"])\n\t\ta[\"extra_turns\"] = str(clampi(int(a.get(\"extra_turns\", d.get(\"extra_turns\", \"2\"))), 2, 5))\n\t\tvar et_step_row: Dictionary = _ng._rows.step_row(grid, \"Actions per Session\" if DevParts._is_en() else \"行動回数\", a, \"extra_turns\", \"2\", {\"2\": \"Default (2)\" if DevParts._is_en() else \"標準（2回）\", \"3\": \"3 / session\" if DevParts._is_en() else \"3回\", \"4\": \"4 / session\" if DevParts._is_en() else \"4回\", \"5\": \"5 / session\" if DevParts._is_en() else \"5回\"}, Callable(), \"2 = default (ticks 2,4) | 3 = ticks 1,2,4 | 4 = ticks 1,2,3,4 | 5 = ticks 1,2,3,4,5.\" if DevParts._is_en() else \"標準=2・4 / 3回=1・2・4 / 4回=1・2・3・4 / 5回=1〜5すべて。\")\n\t\tet_step_row[\"set_enabled\"].call(bool(a.get(\"extra_turns_enabled\", d.get(\"extra_turns_enabled\", false))))\n\t\tet_en_row[\"row\"].toggled.connect(func (on: bool): et_step_row[\"set_enabled\"].call(on))",
 		"setting_tabs.extra_rival_turn"
 	)
 
@@ -395,7 +395,7 @@ static func _patch_state(src: String) -> Dictionary:
 	return _replace_once(
 		r["text"],
 		"\t\t\"steps\": 0,\n\t\t\"gave_up\": false,",
-		"\t\t\"steps\": 0,\n\t\t\"extra_turns\": clampi(int(rv_s.get(\"extra_turns\", 0)), -1, 2),\n\t\t\"gave_up\": false,",
+		"\t\t\"steps\": 0,\n\t\t\"extra_turns\": clampi(int(rv_s.get(\"extra_turns\", 2)), 2, 5),\n\t\t\"extra_turns_enabled\": bool(rv_s.get(\"extra_turns_enabled\", false)),\n\t\t\"gave_up\": false,",
 		"state.new_game rival extra_turns"
 	)
 
