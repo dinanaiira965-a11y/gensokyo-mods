@@ -303,10 +303,10 @@ static func parse_character_csv(csv_path: String, states: Dictionary, allow_miss
 		combined.append_array(tags_res["tags"])
 		var expanded_tags := _dedupe_preserve(combined)
 
-		var text_ja := cells[header_map["text_ja"]]
-		var text_en := cells[header_map["text_en"]]
-		var text_ko := cells[header_map["text_ko"]]
-		var text_zh_cn := cells[header_map["text_zh_CN"]]
+		var text_ja := cells[header_map["text_ja"]].replace("\\n", "\n")
+		var text_en := cells[header_map["text_en"]].replace("\\n", "\n")
+		var text_ko := cells[header_map["text_ko"]].replace("\\n", "\n")
+		var text_zh_cn := cells[header_map["text_zh_CN"]].replace("\\n", "\n")
 
 		if text_ja.strip_edges().is_empty():
 			return _err("%s line %d: 'text_ja' is required and must be non-empty." % [file_name, line_no])

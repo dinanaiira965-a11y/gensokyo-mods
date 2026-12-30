@@ -598,7 +598,6 @@ static func extra_commands(state: State, target: String) -> Array:
 	var defs := [
 		["dev_part_breast", "Grope Chest", "胸に触れる"],
 		["dev_part_ass", "Pat Rear", "尻に触れる"],
-		["dev_part_mouth", "Tease Lips", "唇に触れる"],
 	]
 	var out := []
 	for d in defs:

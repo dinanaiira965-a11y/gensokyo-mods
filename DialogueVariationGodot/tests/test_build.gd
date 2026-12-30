@@ -71,7 +71,7 @@ static func run_tests() -> Dictionary:
 	_check(rm["ok"], "Marisa prototype build failed: %s" % str(rm.get("error", "")), errs)
 	if rm["ok"]:
 		_check(rm["characters"] == ["marisa"], "expected marisa only", errs)
-		_check(str(rm["patch_chain_pck"]).get_file() == "%s1.07.5-1.07.5.1.pck" % PatchChain.PATCH_PREFIX, "unexpected patch-chain filename", errs)
+		_check(str(rm["patch_chain_pck"]).get_file() == "%s1.07-1.07.1.pck" % PatchChain.PATCH_PREFIX, "unexpected patch-chain filename", errs)
 		var canon := PckWriter.read_pck(out_m.path_join("heroine_states_marisa.pck"))
 		_check(canon["ok"] and (canon["entries"] as Dictionary).size() == 5, "canonical PCK should contain 5 files", errs)
 
@@ -81,14 +81,14 @@ static func run_tests() -> Dictionary:
 	var r2 := Builder.run_build({"base_dir": fix_base, "src_dir": fix_src, "out_dir": out2, "mod_root": mod_root})
 	_check(r1["ok"] and r2["ok"], "full fixture builds failed", errs)
 	if r1["ok"] and r2["ok"]:
-		var b1 := FileAccess.get_file_as_bytes(out1.path_join("%s1.07.5-1.07.5.1.pck" % PatchChain.PATCH_PREFIX))
-		var b2 := FileAccess.get_file_as_bytes(out2.path_join("%s1.07.5-1.07.5.1.pck" % PatchChain.PATCH_PREFIX))
+		var b1 := FileAccess.get_file_as_bytes(out1.path_join("%s1.07-1.07.1.pck" % PatchChain.PATCH_PREFIX))
+		var b2 := FileAccess.get_file_as_bytes(out2.path_join("%s1.07-1.07.1.pck" % PatchChain.PATCH_PREFIX))
 		_check(b1 == b2, "patch-chain PCK must be byte-identical across builds", errs)
 
 	var out_np := tmp.path_join("no_patch")
 	var r_np := Builder.run_build({"base_dir": fix_base, "src_dir": fix_src, "out_dir": out_np, "mod_root": mod_root, "no_patch_chain": true})
 	_check(r_np["ok"] and str(r_np["patch_chain_pck"]).is_empty(), "--no-patch-chain should suppress patch bundle", errs)
-	_check(not FileAccess.file_exists(out_np.path_join("%s1.07.5-1.07.5.1.pck" % PatchChain.PATCH_PREFIX)), "patch bundle file must not exist", errs)
+	_check(not FileAccess.file_exists(out_np.path_join("%s1.07-1.07.1.pck" % PatchChain.PATCH_PREFIX)), "patch bundle file must not exist", errs)
 
 	_cleanup_dir(tmp)
 	return {"ok": errs.is_empty(), "errors": errs, "tests": 3}

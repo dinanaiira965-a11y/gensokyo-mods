@@ -26,7 +26,7 @@ The **Runtime LLM Dialogue Generator** solves this organically: as players play,
 - Replacing base-game or existing mod CSV lines when `enabled: false` or when the API is unreachable (must gracefully fall back to existing lines).
 
 ### 2.1 Packaging & Security Isolation
-- **Separate Optional `.pck`**: Package `Mods/LlmDialogue/` as a standalone add-on patch (`ふしだら幻想郷_patch_1.07.5.1-1.07.5.2.pck`) chained after the main bundle (`1.07.5 → 1.07.5.1 → 1.07.5.2`), rather than bundling network code into the main offline `.pck`.
+- **Separate Optional `.pck`**: Package `Mods/LlmDialogue/` as a standalone add-on patch (`ふしだら幻想郷_patch_1.07.9-1.07.10.pck`) chained after the creator chain (`1.07 → … → 1.07.7`) and the offline split chain (`1.07.7 → 1.07.8 → 1.07.9`), rather than bundling network code into the offline `.pck`s.
 - **API Key & Network Isolation**: Offline players have zero `HTTPRequest` code or `user://llm_config.json` access unless they explicitly install the `LlmDialogue` add-on.
 
 ---

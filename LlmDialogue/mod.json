@@ -3,6 +3,6 @@
   "name": "LlmDialogue",
   "version": "0.1.0",
   "status": "experimental_untested",
-  "patch_from": "1.07.5.1",
-  "patch_to": "1.07.5.2"
+  "patch_from": "1.07.9",
+  "patch_to": "1.07.10"
 }

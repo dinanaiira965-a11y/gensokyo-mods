@@ -2,8 +2,8 @@
   "mod_id": "dialogue_variation",
   "mod_version": "1.0.0",
   "schema_version": 1,
-  "target_base_version": "1.07.5",
-  "base_data_fingerprint": "817ab95e0f51d41d69fd72552fc787e97b3c89991c61b8504a4e61eed1a5d936",
+  "target_base_version": "1.07.7",
+  "base_data_fingerprint": "1597f82916f3cc3b48beaa816b3704cd57e99c5d0ddf47f9f439475ba684c007",
   "patch_prefix": "ふしだら幻想郷_patch_",
   "characters": [
     "marisa",

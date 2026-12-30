@@ -70,7 +70,13 @@ static func resolve_patch_chain(files: PackedStringArray, exe_base_version: Stri
 static func micro_version_for(base_version: String) -> Dictionary:
 	if not is_version(base_version):
 		return _err("Unsupported base version for micro-versioning: '%s'" % base_version)
-	var target := "%s.1" % base_version
+	var parts := base_version.split(".")
+	var target := ""
+	if parts.size() <= 2:
+		target = "%s.1" % base_version
+	else:
+		parts[parts.size() - 1] = str(int(parts[parts.size() - 1]) + 1)
+		target = ".".join(parts)
 	if not (version_numbers(target) > version_numbers(base_version)):
 		return _err("Micro-version %s does not sort after %s" % [target, base_version])
 	return {"ok": true, "target": target}

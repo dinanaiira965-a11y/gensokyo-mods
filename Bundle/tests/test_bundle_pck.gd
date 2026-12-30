@@ -1,9 +1,14 @@
 extends SceneTree
 
 func _init() -> void:
-	var pck_path := ProjectSettings.globalize_path("res://Mods/Bundle/dist/ふしだら幻想郷_patch_1.07.5-1.07.5.1.pck")
+	var pck_path := ProjectSettings.globalize_path("res://Mods/Bundle/dist/ふしだら幻想郷_patch_1.07.7-1.07.8.pck")
 	var ok := ProjectSettings.load_resource_pack(pck_path)
 	print("load_resource_pack=", ok)
+	if not ok:
+		printerr("FAIL: could not load ", pck_path)
+		quit(1)
+		return
+	var failed := false
 	for p in [
 		"res://scripts/dev_parts.gd",
 		"res://Mods/DevParts/src/dev_log.gd",
@@ -18,6 +23,11 @@ func _init() -> void:
 		"res://scripts/rival.gd",
 		"res://scripts/events_rumor.gd",
 	]:
-		var res := ResourceLoader.load(p, "", ResourceLoader.CACHE_MODE_IGNORE)
-		print("load ", p, " -> ", res != null)
+		var exists := FileAccess.file_exists(p)
+		print("exists ", p, " -> ", exists)
+		if not exists:
+			failed = true
+	if failed:
+		quit(1)
+		return
 	quit(0)

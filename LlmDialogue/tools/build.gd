@@ -2,7 +2,7 @@ extends SceneTree
 
 const PckWriter = preload("res://Mods/DialogueVariationGodot/tools/pck_writer.gd")
 const BYTECODE_VER := "ebc36a7"
-const OUT_PCK := "res://Mods/LlmDialogue/dist/ふしだら幻想郷_patch_1.07.1-1.07.2.pck"
+const OUT_PCK := "res://Mods/LlmDialogue/dist/ふしだら幻想郷_patch_1.07.9-1.07.10.pck"
 
 
 static func _read_dotenv_var(key: String) -> String:
